@@ -1,6 +1,6 @@
-import { formatter as f } from '../../common/utils.ts';
+import type { Observer } from '@playcanvas/observer';
 
-/** @import { Observer } from '@playcanvas/observer' */
+import { formatter as f } from '@/common/utils';
 
 const SRGB_PATH_MAP = {
     texture: {
@@ -23,6 +23,8 @@ const SRGB_PATH_MAP = {
         'data.clearCoatNormalMap': false,
         'data.sheenMap': true,
         'data.sheenGlossMap': false,
+        'data.diffuseTransmissionMap': false,
+        'data.diffuseTransmissionColorMap': true,
         'data.refractionMap': false,
         'data.thicknessMap': false,
         'data.iridescenceMap': false,
@@ -38,15 +40,25 @@ const SRGB_PATH_MAP = {
     }
 };
 
-const SPRITE_PATHS = [
-    'components.element.spriteAsset',
-    'components.sprite.spriteAsset'
-];
+const SPRITE_PATHS = ['components.element.spriteAsset', 'components.sprite.spriteAsset'];
 
 const MATERIAL_PATH_CHANNEL_MAP = Object.keys(SRGB_PATH_MAP.material).reduce((map, path) => {
     map.set(`${path}Channel`, path);
     return map;
 }, new Map());
+
+type TextureUsage = {
+    /** The srgb flag for the texture usage */
+    srgb: boolean;
+    /** The id of the entity or asset that references the texture */
+    id: string;
+    /** The type of the entity or asset that references the texture */
+    type: string;
+    /** The path of the property that references the texture */
+    path: string;
+    /** A function to jump to the entity or asset that references the texture */
+    jump: () => void;
+};
 
 /**
  * This function checks for srgb conflicts for texture srgb flags based on their usage in
@@ -55,47 +67,37 @@ const MATERIAL_PATH_CHANNEL_MAP = Object.keys(SRGB_PATH_MAP.material).reduce((ma
  */
 const startChecker = () => {
     /**
-     * @typedef {object} TextureUsage
-     * @property {boolean} srgb - The srgb flag for the texture usage
-     * @property {string} id - The id of the entity or asset that references the texture
-     * @property {string} type - The type of the entity or asset that references the texture
-     * @property {string} path - The path of the property that references the texture
-     * @property {function} jump - A function to jump to the entity or asset that references the texture
+     * A map of texture asset ids to their usages
      */
+    const textureUsages = new Map<number, TextureUsage[]>();
 
     /**
-     * @type {Map<number, TextureUsage[]>} A map of texture asset ids to their usages
+     * A map of texture asset ids that need to be autofixed their error status
      */
-    const textureUsages = new Map();
+    const textureFixes = new Set<number>();
 
     /**
-     * @type {Set<number>} A map of texture asset ids that need to be autofixed their error status
+     * A set of texture asset ids that have conflicts
      */
-    const textureFixes = new Set();
+    const textureConflicts = new Set<number>();
 
     /**
-     * @type {Set<number>} A set of texture asset ids that have conflicts
+     * A set of textures with srgb flag enforced
      */
-    const textureConflicts = new Set();
-
-    /**
-     * @type {Set<number>} A set of textures with srgb flag enforced
-     */
-    const textureEnforce = new Set();
+    const textureEnforce = new Set<number>();
 
     /**
      * Find the references to an asset and check if the srgb flag is set correctly
      *
-     * @param {Observer} asset - The asset to check for usage flag
-     * @returns {TextureUsage[]} The list of references for the asset
+     * @param asset - The asset to check for usage flag
+     * @returns The list of references for the asset
      */
-    const findUsages = (asset) => {
+    const findUsages = (asset: Observer): TextureUsage[] => {
         const used = editor.call('assets:used:index');
         const assetId = asset.get('id');
         const assetUsed = used[assetId];
 
-        /** @type {TextureUsage[]} */
-        const usages = [];
+        const usages: TextureUsage[] = [];
 
         if (!assetUsed) {
             return usages;
@@ -104,7 +106,8 @@ const startChecker = () => {
         for (const id in assetUsed.ref) {
             const ref = assetUsed.ref[id];
             for (let i = 0; i < ref.length; i++) {
-                const { owner } = ref[i];
+                const refItem = ref[i];
+                const { owner } = refItem;
                 if (!owner || owner === editor) {
                     continue;
                 }
@@ -126,7 +129,6 @@ const startChecker = () => {
                                     editor.call('selector:set', 'entity', [entity]);
                                 }
                             });
-
                         }
                         continue;
                     }
@@ -151,7 +153,10 @@ const startChecker = () => {
                                     }
 
                                     // Skip if sheen is disabled for sheen map and sheen gloss map
-                                    if (!asset.get('data.useSheen') && (path === 'data.sheenMap' || path === 'data.sheenGlossMap')) {
+                                    if (
+                                        !asset.get('data.useSheen') &&
+                                        (path === 'data.sheenMap' || path === 'data.sheenGlossMap')
+                                    ) {
                                         continue;
                                     }
 
@@ -185,9 +190,9 @@ const startChecker = () => {
     /**
      * Set the srgb flag for a texture asset based on its usage
      *
-     * @param {Observer} asset - The texture asset to migrate
+     * @param asset - The texture asset to migrate
      */
-    const setSrgb = (asset) => {
+    const setSrgb = (asset: Observer) => {
         const updateAsset = () => {
             // Ensure data object exists
             if (!asset.get('data')) {
@@ -197,10 +202,7 @@ const startChecker = () => {
             // Set srgb false if the texture is rgbm
             if (asset.get('data.rgbm')) {
                 asset.set('data.srgb', false);
-                const msg = [
-                    `The ${f.asset(asset)} asset is using RGBM encoding.`,
-                    'sRGB was set to false'
-                ].join(' ');
+                const msg = [`The ${f.asset(asset)} asset is using RGBM encoding.`, 'sRGB was set to false'].join(' ');
                 editor.call('console:log:asset', asset, msg);
                 return;
             }
@@ -221,10 +223,7 @@ const startChecker = () => {
             const srgbRefs = textureUsages.get(asset.get('id'));
             if (!srgbRefs?.length) {
                 asset.set('data.srgb', true);
-                const msg = [
-                    `The ${f.asset(asset)} asset is not referenced.`,
-                    'sRGB was set to true'
-                ].join(' ');
+                const msg = [`The ${f.asset(asset)} asset is not referenced.`, 'sRGB was set to true'].join(' ');
                 editor.call('console:log:asset', asset, msg);
                 return;
             }
@@ -241,7 +240,7 @@ const startChecker = () => {
             }
 
             // If the asset has multiple srgb references, set the srgb flag to the majority
-            const srgb = srgbRefs.filter(r => r.srgb).length > srgbRefs.length / 2;
+            const srgb = srgbRefs.filter((r) => r.srgb).length > srgbRefs.length / 2;
             asset.set('data.srgb', srgb);
             const msg = [
                 `The ${f.asset(asset)} asset has multiple references with conflicting sRGB flags.`,
@@ -258,9 +257,9 @@ const startChecker = () => {
     /**
      * Check for texture usages in assets and entities
      *
-     * @param {Observer} asset - The asset to check for texture usages
+     * @param asset - The asset to check for texture usages
      */
-    const checkTextureUsage = (asset) => {
+    const checkTextureUsage = (asset: Observer) => {
         const assetId = asset.get('id');
 
         // find all usages of the texture asset
@@ -293,7 +292,8 @@ const startChecker = () => {
         let enforce = 0;
         let suppressed = 0;
         for (const usage of issues) {
-            const observer = usage.type === 'entity' ? editor.call('entities:get', usage.id) : editor.call('assets:get', usage.id);
+            const observer =
+                usage.type === 'entity' ? editor.call('entities:get', usage.id) : editor.call('assets:get', usage.id);
             if (!observer) {
                 console.warn(`Could not find ${usage.type} with id ${usage.id}`);
                 continue;
@@ -366,23 +366,23 @@ const startChecker = () => {
      * Update the audit button based on the number of texture issues
      */
     const updateAuditButton = () => {
-        editor.emit('assets:auditor:issues', textureFixes.size + textureConflicts.size, textureEnforce.size);
+        editor.call('assets:auditor:report', 'srgb', textureFixes.size + textureConflicts.size, textureEnforce.size);
     };
 
     /**
      * Check for texture usages in assets
      *
-     * @param {Observer} asset - The asset to check for texture usages
+     * @param asset - The asset to check for texture usages
      */
-    const checkAsset = (asset) => {
+    const checkAsset = (asset: Observer) => {
         switch (asset.get('type')) {
             case 'texture':
             case 'textureatlas': {
                 checkTextureUsage(asset);
 
                 // listen for changes to the srgb flag
-                asset.on('*:set', (path) => {
-                    if (!SRGB_PATH_MAP.texture.hasOwnProperty(path)) {
+                asset.on('*:set', (path: string) => {
+                    if (!Object.prototype.hasOwnProperty.call(SRGB_PATH_MAP.texture, path)) {
                         return;
                     }
 
@@ -396,7 +396,7 @@ const startChecker = () => {
             }
             case 'sprite': {
                 // listen for changes to sprite assets
-                asset.on('*:set', (path, value, oldValue) => {
+                asset.on('*:set', (path: string, value: string | number, oldValue: string | number) => {
                     if (path === 'data.textureAtlasAsset') {
                         const textureAtlasAsset = editor.call('assets:get', value || oldValue);
                         if (!textureAtlasAsset) {
@@ -412,7 +412,7 @@ const startChecker = () => {
             case 'material': {
                 // listen for changes to material assets
                 asset.on('*:set', (path, value, oldValue) => {
-                    if (SRGB_PATH_MAP.material.hasOwnProperty(path)) {
+                    if (Object.prototype.hasOwnProperty.call(SRGB_PATH_MAP.material, path)) {
                         const textureAsset = editor.call('assets:get', value || oldValue);
                         if (!textureAsset) {
                             return;
@@ -467,7 +467,6 @@ const startChecker = () => {
 
                         updateAuditButton();
                     }
-
                 });
                 break;
             }
@@ -477,12 +476,12 @@ const startChecker = () => {
     /**
      * Check for texture usages in entities
      *
-     * @param {Observer} entity - The entity to check for texture usages
+     * @param entity - The entity to check for texture usages
      */
-    const checkEntity = (entity) => {
+    const checkEntity = (entity: Observer) => {
         // listen for changes to entities
         entity.on('*:set', (path, value, oldValue) => {
-            if (!SRGB_PATH_MAP.entity.hasOwnProperty(path)) {
+            if (!Object.prototype.hasOwnProperty.call(SRGB_PATH_MAP.entity, path)) {
                 return;
             }
 
@@ -531,6 +530,7 @@ const startChecker = () => {
 
                 // revert srgb flag
                 asset.set('data.srgb', srgb, true);
+                editor.call('console:log:asset', asset, `sRGB was reverted to ${srgb}`);
 
                 // add back to enforce list
                 if (enforced) {
@@ -581,7 +581,7 @@ const startChecker = () => {
 
     // subscribe to add and remove
     editor.on('assets:add', checkAsset);
-    editor.on('assets:remove', (asset) => {
+    editor.on('assets:remove', (asset: Observer) => {
         const assetId = asset.get('id');
         textureUsages.delete(assetId);
         textureFixes.delete(assetId);

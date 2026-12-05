@@ -1,16 +1,15 @@
+import type { ContainerArgs } from '@playcanvas/pcui';
 import { Container } from '@playcanvas/pcui';
-
-/**
- * @import { ContainerArgs } from '@playcanvas/pcui';
- */
 
 const CLASS_CELL = 'pcui-table-cell';
 
 /**
- * @typedef TableCellArgs
- * @property {boolean} [header] - If true then this cell belongs to a header row so it will use the
- * <th> element.
+ * The arguments for the {@link TableCell} constructor.
  */
+type TableCellArgs = {
+    /** If true then this cell belongs to a header row so it will use the <th> element */
+    header?: boolean;
+} & ContainerArgs;
 
 /**
  * Represents a table cell inside a TableRow
@@ -19,24 +18,36 @@ class TableCell extends Container {
     /**
      * Creates a new TableCell.
      *
-     * @param {TableCellArgs & ContainerArgs} [args] - The arguments.
+     * @param args - The arguments.
      */
-    constructor(args) {
+    constructor(args: TableCellArgs = {}) {
         let dom;
-        if (args && args.header) {
+        if (args.header) {
             dom = document.createElement('th');
             dom.setAttribute('scope', 'col');
         } else {
             dom = document.createElement('td');
         }
 
-        args = Object.assign({
+        const cellArgs: TableCellArgs = {
+            ...args,
             dom: dom
-        }, args);
+        };
 
-        super(args);
+        super(cellArgs);
 
         this.class.add(CLASS_CELL);
+    }
+
+    /**
+     * The number of columns this cell spans.
+     */
+    set colSpan(value: number) {
+        (this.dom as HTMLTableCellElement).colSpan = value;
+    }
+
+    get colSpan(): number {
+        return (this.dom as HTMLTableCellElement).colSpan;
     }
 }
 

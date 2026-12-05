@@ -1,3 +1,7 @@
+import type { Observer } from '@playcanvas/observer';
+
+import type { EntityObserver } from '@/editor-api';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
     if (!app) {
@@ -19,10 +23,10 @@ editor.once('load', () => {
                 timeoutId = null;
             });
 
-            return (entities) => {
+            return (entities?: EntityObserver[]) => {
                 // collect entities
                 if (entities) {
-                    entities.forEach(e => entSet.add(e));
+                    entities.forEach((e) => entSet.add(e));
                 }
 
                 if (!timeoutId) {
@@ -55,7 +59,7 @@ editor.once('load', () => {
         };
 
         editor.methodRemove('lightmapper:auto');
-        editor.method('lightmapper:auto', (value) => {
+        editor.method('lightmapper:auto', (value?: boolean) => {
             value = !!value;
 
             if (value !== autoBake) {
@@ -69,7 +73,7 @@ editor.once('load', () => {
         editor.emit('lightmapper:auto', autoBake);
 
         // bake once all assets are loaded on first time-load
-        app.assets.on('load', (asset) => {
+        app.assets.on('load', (_asset: unknown) => {
             evtRebakeScene();
         });
 
@@ -128,26 +132,47 @@ editor.once('load', () => {
             'components.render.castShadowsLightmap'
         ];
 
-        editor.on('entities:add', (entity) => {
+        // transform changes bake once a gizmo drag ends, not on every step of it
+        let dragging = false;
+        const evtRebakeTransform = () => {
+            if (!dragging) {
+                evtRebakeScene();
+            }
+        };
+
+        editor.on('entities:add', (entity: Observer) => {
+            // transform, set by the inspector, undo/redo or the api
+            for (const field of ['position', 'rotation', 'scale']) {
+                entity.on(`${field}:set`, evtRebakeTransform);
+            }
+
             // model
             for (let i = 0; i < fieldsLocal.length; i++) {
-                entity.on(`${fieldsLocal[i]}:set`, evtRebakeEntity);
+                const field = fieldsLocal[i];
+                entity.on(`${field}:set`, evtRebakeEntity);
             }
 
             // light
             for (let i = 0; i < fieldsLight.length; i++) {
-                entity.on(`${fieldsLight[i]}:set`, evtRebakeLight);
+                const field = fieldsLight[i];
+                entity.on(`${field}:set`, evtRebakeLight);
             }
 
             // global
             for (let i = 0; i < fieldsGlobal.length; i++) {
-                entity.on(`${fieldsGlobal[i]}:set`, evtRebakeScene);
+                const field = fieldsGlobal[i];
+                entity.on(`${field}:set`, evtRebakeScene);
             }
         });
 
-        editor.on('gizmo:translate:end', evtRebakeScene);
-        editor.on('gizmo:rotate:end', evtRebakeScene);
-        editor.on('gizmo:scale:end', evtRebakeScene);
+        editor.on('gizmo:transform:drag', (state: boolean) => {
+            dragging = state;
+            if (!state) {
+                evtRebakeScene();
+            }
+        });
+
+        editor.on('entities:remove', evtRebakeScene);
 
         // auto-rebake on global lightmap setting changes
 

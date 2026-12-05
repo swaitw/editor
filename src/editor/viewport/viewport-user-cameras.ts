@@ -1,4 +1,20 @@
-import { createColorMaterial } from './viewport-color-material.ts';
+import {
+    BlendState,
+    BLENDEQUATION_ADD,
+    BLENDMODE_ONE_MINUS_SRC_ALPHA,
+    BLENDMODE_SRC_ALPHA,
+    Color,
+    CULLFACE_NONE,
+    Entity,
+    Mesh,
+    MeshInstance,
+    PRIMITIVE_LINES,
+    Vec3
+} from 'playcanvas';
+
+import { config } from '@/editor/config';
+
+import { createColorMaterial } from './viewport-color-material';
 
 editor.once('load', () => {
     const app = editor.call('viewport:app');
@@ -6,37 +22,49 @@ editor.once('load', () => {
         return;
     } // webgl not available
 
-    const container = new pc.Entity(app);
+    const container = new Entity(app);
     app.root.addChild(container);
 
     let cameraMesh = null;
-    let cameraMeshInstance = null; // eslint-disable-line no-unused-vars
+    let cameraMeshInstance = null;
 
-    const cameras = { };
-    const userdata = { };
+    const cameras = {};
+    const userdata = {};
+    const userdataLoads = {};
 
     // material default
     const materialDefault = createColorMaterial();
-    materialDefault.color = new pc.Color(1, 1, 1, 1);
+    materialDefault.color = new Color(1, 1, 1, 1);
     materialDefault.update();
 
     // material quad
     const materialQuad = createColorMaterial();
-    materialQuad.color = new pc.Color(1, 1, 1, 0.25);
-    materialQuad.cull = pc.CULLFACE_NONE;
-    materialQuad.blendState = new pc.BlendState(true, pc.BLENDEQUATION_ADD, pc.BLENDMODE_SRC_ALPHA, pc.BLENDMODE_ONE_MINUS_SRC_ALPHA);
+    materialQuad.color = new Color(1, 1, 1, 0.25);
+    materialQuad.cull = CULLFACE_NONE;
+    materialQuad.blendState = new BlendState(
+        true,
+        BLENDEQUATION_ADD,
+        BLENDMODE_SRC_ALPHA,
+        BLENDMODE_ONE_MINUS_SRC_ALPHA
+    );
     materialQuad.update();
 
     // material behind
     const materialBehind = createColorMaterial();
-    materialBehind.color = new pc.Color(1, 1, 1, 0.15);
-    materialBehind.blendState = new pc.BlendState(true, pc.BLENDEQUATION_ADD, pc.BLENDMODE_SRC_ALPHA, pc.BLENDMODE_ONE_MINUS_SRC_ALPHA);
+    materialBehind.color = new Color(1, 1, 1, 0.15);
+    materialBehind.blendState = new BlendState(
+        true,
+        BLENDEQUATION_ADD,
+        BLENDMODE_SRC_ALPHA,
+        BLENDMODE_ONE_MINUS_SRC_ALPHA
+    );
     materialBehind.depthTest = false;
     materialBehind.update();
 
     // Subscribes to user data of specified user
-    const addUser = function (userId) {
-        editor.once(`userdata:${userId}:raw`, (data) => {
+    const addUser = function (userId: string): void {
+        userdataLoads[userId] = editor.once(`userdata:${userId}:raw`, (data) => {
+            delete userdataLoads[userId];
             loadUserData(userId, data);
         });
 
@@ -44,14 +72,24 @@ editor.once('load', () => {
     };
 
     // Removes user camera and unsubscribes from userdata
-    const removeUser = function (userId) {
+    const removeUser = function (userId: string, disconnected = false) {
         if (userId === config.self.id) {
             return;
         }
 
+        // drop a load still waiting on the server so a later add does not create a second camera
+        if (userdataLoads[userId]) {
+            userdataLoads[userId].unbind();
+            delete userdataLoads[userId];
+        }
+
         // unsubscribe from realtime userdata
         if (userdata[userId]) {
-            userdata[userId].destroy();
+            if (disconnected) {
+                editor.call('realtime:userdata:destroy:disconnected', userdata[userId]);
+            } else {
+                userdata[userId].destroy();
+            }
             delete userdata[userId];
             editor.unbind(`realtime:userdata:${userId}:op:cameras`);
         }
@@ -73,71 +111,122 @@ editor.once('load', () => {
 
         const positions = [
             // top
-            close * horiz, close * vert, 0,
-            horiz, vert, -far,
-            horiz, vert, -far,
-            -horiz, vert, -far,
-            -horiz, vert, -far,
-            -close * horiz, close * vert, 0,
-            -close * horiz, close * vert, 0,
-            close * horiz, close * vert, 0,
+            close * horiz,
+            close * vert,
+            0,
+            horiz,
+            vert,
+            -far,
+            horiz,
+            vert,
+            -far,
+            -horiz,
+            vert,
+            -far,
+            -horiz,
+            vert,
+            -far,
+            -close * horiz,
+            close * vert,
+            0,
+            -close * horiz,
+            close * vert,
+            0,
+            close * horiz,
+            close * vert,
+            0,
             // bottom
-            close * horiz, -close * vert, 0,
-            horiz, -vert, -far,
-            horiz, -vert, -far,
-            -horiz, -vert, -far,
-            -horiz, -vert, -far,
-            -close * horiz, -close * vert, 0,
-            -close * horiz, -close * vert, 0,
-            close * horiz, -close * vert, 0,
+            close * horiz,
+            -close * vert,
+            0,
+            horiz,
+            -vert,
+            -far,
+            horiz,
+            -vert,
+            -far,
+            -horiz,
+            -vert,
+            -far,
+            -horiz,
+            -vert,
+            -far,
+            -close * horiz,
+            -close * vert,
+            0,
+            -close * horiz,
+            -close * vert,
+            0,
+            close * horiz,
+            -close * vert,
+            0,
             // sides
-            close * horiz, -close * vert, 0,
-            close * horiz, close * vert, 0,
-            horiz, -vert, -far,
-            horiz, vert, -far,
-            -horiz, -vert, -far,
-            -horiz, vert, -far,
-            -close * horiz, -close * vert, 0,
-            -close * horiz, close * vert, 0
+            close * horiz,
+            -close * vert,
+            0,
+            close * horiz,
+            close * vert,
+            0,
+            horiz,
+            -vert,
+            -far,
+            horiz,
+            vert,
+            -far,
+            -horiz,
+            -vert,
+            -far,
+            -horiz,
+            vert,
+            -far,
+            -close * horiz,
+            -close * vert,
+            0,
+            -close * horiz,
+            close * vert,
+            0
         ];
 
-        const mesh = new pc.Mesh(app.graphicsDevice);
+        const mesh = new Mesh(app.graphicsDevice);
         mesh.setPositions(positions);
-        mesh.update(pc.PRIMITIVE_LINES, true);
+        mesh.update(PRIMITIVE_LINES, true);
 
         // Create a dummy mesh instance here or the mesh will be destroyed when the number
         // of user cameras falls to zero
-        cameraMeshInstance = new pc.MeshInstance(mesh, materialDefault);
+        cameraMeshInstance = new MeshInstance(mesh, materialDefault);
 
         return mesh;
     };
 
     // Creates user camera and binds to real time events
-    const loadUserData = function (userId, data) {
+    const loadUserData = function (
+        userId: string,
+        data: { cameras: { perspective: { position?: number[]; rotation?: number[] } } }
+    ) {
         if (!cameraMesh) {
             cameraMesh = createCameraMesh();
         }
 
         // add user camera
-        const camera = cameras[userId] = new pc.Entity();
+        const camera = (cameras[userId] = new Entity());
         camera.addComponent('render', {
             castShadows: false,
             castShadowsLightmap: false,
-            meshInstances: [new pc.MeshInstance(cameraMesh, materialDefault)],
+            meshInstances: [new MeshInstance(cameraMesh, materialDefault)],
             receiveShadows: false
         });
         container.addChild(camera);
 
-        const cameraInner = new pc.Entity();
+        const cameraInner = new Entity();
         cameraInner.addComponent('render', {
             castShadows: false,
             castShadowsLightmap: false,
-            meshInstances: [new pc.MeshInstance(cameraMesh, materialBehind)],
+            meshInstances: [new MeshInstance(cameraMesh, materialBehind)],
             receiveShadows: false
         });
         camera.addChild(cameraInner);
 
-        const cameraQuad = new pc.Entity();
+        const cameraQuad = new Entity();
         cameraQuad.addComponent('render', {
             type: 'plane',
             castShadows: false,
@@ -162,7 +251,7 @@ editor.once('load', () => {
         editor.call('viewport:render');
 
         // server > client
-        let evt = editor.on(`realtime:userdata:${userId}:op:cameras`, (op) => {
+        editor.on(`realtime:userdata:${userId}:op:cameras`, (op) => {
             if (op.p.length !== 3 || !op.oi || op.p[1] !== 'perspective') {
                 return;
             }
@@ -175,18 +264,6 @@ editor.once('load', () => {
                 editor.call('viewport:render');
             }
         });
-
-        const unload = function () {
-            if (evt) {
-                evt.unbind();
-                evt = null;
-            }
-
-            removeUser(userId);
-        };
-
-        editor.once('scene:unload', unload);
-        editor.once('realtime:disconnected', unload);
 
         editor.call('users:loadOne', userId, (user) => {
             const userColor = editor.call('users:color', user.id, 'data');
@@ -236,11 +313,10 @@ editor.once('load', () => {
         } else {
             add();
         }
-
     });
 
     // Remove user who goes offline
-    editor.on('whoisonline:remove', (userId) => {
+    editor.on('whoisonline:remove', (userId: string) => {
         if (userId === config.self.id) {
             return;
         }
@@ -249,10 +325,24 @@ editor.once('load', () => {
         editor.unbind(`permissions:set:${userId}`);
     });
 
-    const vecA = new pc.Vec3();
-    const vecB = new pc.Vec3();
+    // drop every user, including ones whose user data never loaded, which would otherwise stay
+    // subscribed and be resent on reconnect before the scene loads. rejoining the scene's room adds
+    // the users back
+    editor.on('realtime:disconnected', () => {
+        for (const userId in userdata) {
+            removeUser(userId, true);
+        }
+    });
+    editor.on('scene:unload', () => {
+        for (const userId in userdata) {
+            removeUser(userId);
+        }
+    });
 
-    editor.on('viewport:update', (dt) => {
+    const vecA = new Vec3();
+    const vecB = new Vec3();
+
+    editor.on('viewport:update', (dt: number) => {
         let render = false;
 
         for (const id in cameras) {

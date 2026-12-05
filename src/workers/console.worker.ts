@@ -1,26 +1,32 @@
 import { Dexie } from 'dexie';
 
-import { WorkerServer } from '../core/worker/worker-server.ts';
+import { WorkerServer } from '@/core/worker/worker-server';
 
 const RECORD_LIMIT = 5e4; // Performance degradation starts at 50k records
 const RECORD_LIMIT_TOLERANCE = 1e3; // Prune logs when we exceed 50k + 1k records
 const RECORD_CHUNK_SIZE = 1e3; // Add logs in chunks of 1k
 const RECORD_MAX_QUEUE_LENGTH = 1e4; // Maximum number of logs to queue before dropping logs
 
+type Log = {
+    /** Auto increment */
+    id?: number;
+    /** Project id */
+    projectId: number;
+    /** Branch id */
+    branchId: string;
+    /** Timestamp */
+    ts: number;
+    /** Log type */
+    type: 'info' | 'warn' | 'error';
+    /** Message */
+    msg: string;
+};
+
 const workerServer = new WorkerServer(self);
 workerServer.on('init', async ({ projectId, branchId, legacyLogs }) => {
-    /**
-     * @typedef {object} Log
-     * @property {number} [id] - auto increment
-     * @property {number} projectId - project id
-     * @property {string} branchId - branch id
-     * @property {number} ts - timestamp
-     * @property {string} type - info | warn | error
-     * @property {string} msg - message
-     */
-
-    const db = /** @type {Dexie & { logs: Dexie.Table<Log, number> }} */ (new Dexie('editor-console'));
+    const db = new Dexie('editor-console') as Dexie & { logs: Dexie.Table<Log, number> };
     db.version(1).stores({ logs: '++id' });
+    db.version(2).stores({ logs: '++id,[projectId+branchId]' });
 
     // get log count
     let count = await db.logs.count();
@@ -57,7 +63,6 @@ workerServer.on('init', async ({ projectId, branchId, legacyLogs }) => {
         const all = await db.logs.toArray();
         const skip = all.length - RECORD_LIMIT;
 
-
         // collect all ids to delete
         const ids = all.reduce((acc, r, i) => {
             if (i < skip) {
@@ -85,11 +90,8 @@ workerServer.on('init', async ({ projectId, branchId, legacyLogs }) => {
     };
 
     // queue log addition
-    /**
-     * @type {Log[]}
-     */
-    const queue = [];
-    workerServer.on('log', (data) => {
+    const queue: Log[] = [];
+    workerServer.on('log', (data: Log) => {
         queue.push(data);
     });
     let addPromise = Promise.resolve();
@@ -131,9 +133,40 @@ workerServer.on('init', async ({ projectId, branchId, legacyLogs }) => {
         });
     });
 
+    workerServer.on('query', async (id: number, options: any = {}) => {
+        await addPromise;
+        const stored = await db.logs.where('[projectId+branchId]').equals([projectId, branchId]).reverse().toArray();
+        const logs = queue.slice().reverse().concat(stored);
+        const search = options.search?.toLowerCase();
+        const offset = options.offset || 0;
+        const limit = options.limit || 100;
+        const data = [];
+        let total = 0;
+        for (let i = 0; i < logs.length; i++) {
+            const row = logs[i];
+            if (
+                (options.types?.length && !options.types.includes(row.type)) ||
+                (search && !row.msg.toLowerCase().includes(search)) ||
+                (options.since && row.ts < options.since)
+            ) {
+                continue;
+            }
+            if (total >= offset && data.length < limit) {
+                data.push(row);
+            }
+            total++;
+        }
+        workerServer.send(`query:${id}`, data, {
+            total,
+            count: data.length,
+            hasMore: offset + data.length < total,
+            nextCursor: offset + data.length < total ? String(offset + data.length) : null
+        });
+    });
+
     // history blob generation
     let historyUrl = null;
-    workerServer.on('history', async (projectName, branchName) => {
+    workerServer.on('history', async (projectName: string, branchName: string) => {
         // N.B. Faster to load all logs and filter in memory
         const all = await db.logs.toArray();
 

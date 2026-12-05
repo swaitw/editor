@@ -1,17 +1,33 @@
-import { Panel, Container, Button, BooleanInput, LabelGroup, Label, SelectInput, BindingTwoWay, ArrayInput } from '@playcanvas/pcui';
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import {
+    Panel,
+    Container,
+    Button,
+    BooleanInput,
+    LabelGroup,
+    Label,
+    Menu,
+    SelectInput,
+    BindingTwoWay,
+    ArrayInput
+} from '@playcanvas/pcui';
+import type { PanelArgs } from '@playcanvas/pcui';
 
-import { ComponentInspector } from './component.ts';
-import { CLASS_ERROR, DEFAULTS } from '../../../common/pcui/constants.ts';
-import { AssetInput } from '../../../common/pcui/element/element-asset-input.ts';
-import { tooltip, tooltipSimpleItem } from '../../../common/tooltips.ts';
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
-import { deepCopy } from '../../../common/utils.ts';
-import { evaluate } from '../../scripting/expr-eval/evaluate.ts';
-import { parse } from '../../scripting/expr-eval/parser.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { CLASS_ERROR, DEFAULTS } from '@/common/pcui/constants';
+import { AssetInput } from '@/common/pcui/element/element-asset-input';
+import { tooltip, tooltipSimpleItem, TooltipHandle } from '@/common/tooltips';
+import { deepCopy, escapeHtml } from '@/common/utils';
+import type { AssetObserver, EntityObserver, History, LocalStorage } from '@/editor-api';
 
-/** @import { Attribute } from '../attribute.type.d.ts' */
-/** @import { ASTNode } from '../../scripting/expr-eval/parser.js' */
+import { evaluate } from '../../scripting/expr-eval/evaluate';
+import { parse } from '../../scripting/expr-eval/parser';
+import type { ASTNode } from '../../scripting/expr-eval/parser.js';
+import type { TemplateOverrideInspector } from '../../templates/templates-override-inspector.js';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
+
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
 
 const CLASS_SCRIPT_CONTAINER = 'script-component-inspector-scripts';
 const CLASS_SCRIPT = 'script-component-inspector-script';
@@ -34,19 +50,131 @@ const ATTRIBUTE_SUBTITLES = {
     curve: '{pc.Curve}'
 };
 
+// shared context menu for all ScriptInspector panels to avoid accumulating
+// hidden menus and listeners on entities with many scripts
+let scriptContextMenu: Menu = null;
+let activeScriptInspector: ScriptInspector = null;
+
+function getScriptContextMenu() {
+    if (scriptContextMenu) {
+        return scriptContextMenu;
+    }
+
+    scriptContextMenu = new Menu({
+        items: [
+            {
+                text: 'Copy Script',
+                icon: 'E351',
+                onSelect: () => {
+                    activeScriptInspector?._onCopyScript();
+                },
+                onIsEnabled: () => {
+                    return activeScriptInspector?.canCopyScript() ?? false;
+                }
+            },
+            {
+                text: 'Remove Script',
+                icon: 'E124',
+                onSelect: () => {
+                    activeScriptInspector?._onDeleteScript();
+                }
+            },
+            {
+                text: 'Copy Attributes',
+                icon: 'E351',
+                onSelect: () => {
+                    activeScriptInspector?._onCopyAttributes();
+                },
+                onIsEnabled: () => {
+                    return activeScriptInspector?.canCopyAttributes() ?? false;
+                }
+            },
+            {
+                text: 'Paste Attributes',
+                icon: 'E348',
+                onSelect: () => {
+                    activeScriptInspector?._onPasteAttributes();
+                },
+                onIsEnabled: () => {
+                    return activeScriptInspector?.canPasteAttributes() ?? false;
+                }
+            }
+        ]
+    });
+
+    editor.call('layout.root').append(scriptContextMenu);
+
+    return scriptContextMenu;
+}
+
+type ScriptInspectorArgs = {
+    componentInspector: ScriptComponentInspector;
+    scriptName: string;
+    history: History;
+    assets: ObserverList;
+    entities: ObserverList;
+    templateOverridesInspector?: TemplateOverrideInspector;
+} & PanelArgs;
+
 class ScriptInspector extends Panel {
+    private _componentInspector: ScriptComponentInspector;
+
+    private _localStorage: LocalStorage;
+
+    private _attributesInspector: AttributesInspector = null;
+
+    private _scriptName: string;
+
+    _history: History;
+
+    _argsAssets: ObserverList;
+
+    _argsEntities: ObserverList;
+
+    _templateOverridesInspector: TemplateOverrideInspector;
+
+    _attributes: Record<string, unknown>;
+
+    private _asset: AssetObserver;
+
+    private _attributeWarnings = new Map<string, string[]>();
+
+    /**
+     * Holds the container that lists validation errors under the header
+     */
+    private _attributesErrorContainer: Container | null;
+
     /**
      * AST cache for script parsing. This means expressions are parsed only once,
      * and then the AST is cached for future evaluation.
-     *
-     * @type {Map<string, ASTNode>}
      */
-    _astCache = new Map();
+    private _astCache = new Map<string, ASTNode>();
 
-    constructor(args) {
+    private _entities: EntityObserver[] | null = null;
+
+    private _labelInvalid: Label;
+
+    private _tooltipInvalid: Container;
+
+    private _fieldEnable: BooleanInput;
+
+    private _timeoutChangeAttributes: ReturnType<typeof setTimeout> | null = null;
+
+    private _btnEdit: Button;
+
+    private _btnParse: Button;
+
+    private _editorEvents: EventHandle[] = [];
+
+    private _changedAttributes = new Set<string>();
+
+    containerErrors: Container;
+
+    constructor(args: ScriptInspectorArgs) {
         super(args);
 
         this._componentInspector = args.componentInspector;
+        this._localStorage = args.componentInspector._localStorage;
         this._scriptName = args.scriptName;
 
         this.containerErrors = new Container({
@@ -54,8 +182,6 @@ class ScriptInspector extends Panel {
             class: CLASS_ERROR
         });
         this.append(this.containerErrors);
-
-        this._attributesInspector = null;
 
         this._history = args.history;
         this._argsAssets = args.assets;
@@ -79,7 +205,6 @@ class ScriptInspector extends Panel {
         this._btnEdit = new Button({
             icon: 'E130',
             class: CLASS_SCRIPT_VALID,
-            enabled: true,
             ignoreParent: true,
             tabIndex: -1
         });
@@ -87,7 +212,7 @@ class ScriptInspector extends Panel {
         this.header.append(this._btnEdit);
         this._btnEdit.on('click', this._onClickEdit.bind(this));
 
-        const tooltipEdit = LegacyTooltip.attach({
+        const tooltipEdit = TooltipHandle.attach({
             target: this._btnEdit.dom,
             text: editor.call('permissions:write') ? 'Edit' : 'View',
             align: 'bottom',
@@ -107,7 +232,7 @@ class ScriptInspector extends Panel {
         this.header.append(this._btnParse);
         this._btnParse.on('click', this._onClickParse.bind(this));
 
-        const tooltipParse = LegacyTooltip.attach({
+        const tooltipParse = TooltipHandle.attach({
             target: this._btnParse.dom,
             text: 'Parse',
             align: 'bottom',
@@ -125,23 +250,43 @@ class ScriptInspector extends Panel {
         });
 
         const enableGroup = new LabelGroup({
-            text: 'On',
+            text: 'ON',
             class: CLASS_SCRIPT_ENABLED,
             field: this._fieldEnable
         });
         this.header.append(enableGroup);
 
         this._fieldEnable.on('change', (value) => {
-            enableGroup.text = value ? 'On' : 'Off';
+            enableGroup.text = value ? 'ON' : 'OFF';
         });
 
         if (this._templateOverridesInspector) {
-            this._templateOverridesInspector.registerElementForPath(`components.script.scripts.${this._scriptName}.enabled`, enableGroup);
+            this._templateOverridesInspector.registerElementForPath(
+                `components.script.scripts.${this._scriptName}.enabled`,
+                enableGroup
+            );
 
             enableGroup.once('destroy', () => {
-                this._templateOverridesInspector.unregisterElementForPath(`components.script.scripts.${this._scriptName}.enabled`);
+                this._templateOverridesInspector.unregisterElementForPath(
+                    `components.script.scripts.${this._scriptName}.enabled`
+                );
             });
         }
+
+        // add context menu button
+        const btnMenu = new Button({
+            icon: 'E235', // horizontal ellipsis
+            class: 'component-header-btn'
+        });
+        this.header.append(btnMenu);
+        btnMenu.on('click', () => {
+            // eslint-disable-next-line @typescript-eslint/no-this-alias -- tracks the singleton "active" inspector for shared context-menu actions, not a closure workaround
+            activeScriptInspector = this;
+            const menu = getScriptContextMenu();
+            const rect = btnMenu.dom.getBoundingClientRect();
+            menu.hidden = false;
+            menu.position(rect.right, rect.bottom);
+        });
 
         this._labelInvalid = new Label({
             text: '!',
@@ -158,22 +303,36 @@ class ScriptInspector extends Panel {
             horzAlignEl: this
         });
 
-        this._entities = null;
-        this._entityEvents = [];
-        this._editorEvents = [];
-
-        this._timeoutChangeAttributes = null;
-        this._changedAttributes = {};
-
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:attribute:set`, this._onAddAttribute.bind(this)));
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:attribute:unset`, this._onRemoveAttribute.bind(this)));
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:attribute:change`, this._onChangeAttribute.bind(this)));
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:attribute:move`, this._onMoveAttribute.bind(this)));
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:primary:set`, this._onPrimaryScriptSet.bind(this)));
-        this._editorEvents.push(editor.on(`assets:scripts[${this._scriptName}]:primary:unset`, this._onPrimaryScriptUnset.bind(this)));
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:attribute:set`, this._onAddAttribute.bind(this))
+        );
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:attribute:unset`, this._onRemoveAttribute.bind(this))
+        );
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:attribute:change`, this._onChangeAttribute.bind(this))
+        );
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:attribute:move`, this._onMoveAttribute.bind(this))
+        );
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:primary:set`, this._onPrimaryScriptSet.bind(this))
+        );
+        this._editorEvents.push(
+            editor.on(`assets:scripts[${this._scriptName}]:primary:unset`, this._onPrimaryScriptUnset.bind(this))
+        );
     }
 
     _initializeScriptAttributes() {
+        // Remove inline error container
+        if (this._attributesErrorContainer) {
+            this._attributesErrorContainer.destroy();
+            this._attributesErrorContainer = null;
+        }
+
+        // Reset warnings
+        this._attributeWarnings.clear();
+
         const attributes = this._asset.get(`data.scripts.${this._scriptName}.attributes`);
         if (!attributes) {
             return;
@@ -184,16 +343,12 @@ class ScriptInspector extends Panel {
         const order = this._asset.get(`data.scripts.${this._scriptName}.attributesOrder`) || [];
 
         // script attributes inspector
-        /**
-         * @type {Attribute[]}
-         */
-        const ATTRIBUTES = order.map((attribute) => {
+        const ATTRIBUTES: Attribute[] = order.map((attribute) => {
             return this._convertAttributeDataToInspectorData(attribute, attribute, attributes[attribute]);
         });
 
-        if (this._attributesInspector) {
-            this._attributesInspector.destroy();
-        }
+        // save old inspector to destroy after new one is created and linked to prevent scroll jump
+        const oldInspector = this._attributesInspector;
 
         this._attributesInspector = new AttributesInspector({
             attributes: ATTRIBUTES,
@@ -212,6 +367,10 @@ class ScriptInspector extends Panel {
         }
 
         this.append(this._attributesInspector);
+
+        if (oldInspector) {
+            oldInspector.destroy();
+        }
     }
 
     _getInvalidTooltipText() {
@@ -225,22 +384,30 @@ class ScriptInspector extends Panel {
         return '';
     }
 
-    _onClickTitle(evt) {
+    _onClickTitle(evt: MouseEvent) {
         evt.stopPropagation();
         evt.preventDefault();
 
         if (this._asset) {
             editor.call('selector:set', 'asset', [this._asset]);
+
+            // Navigate to the folder containing this script asset
+            let folder = null;
+            const path = this._asset.get('path');
+            if (path && path.length) {
+                folder = editor.call('assets:get', path[path.length - 1]);
+            }
+            editor.call('assets:panel:currentFolder', folder);
         }
     }
 
-    _onClickEdit(evt) {
+    _onClickEdit(evt: MouseEvent) {
         if (this._asset) {
             editor.call('assets:edit', this._asset);
         }
     }
 
-    _onClickParse(evt) {
+    _onClickParse(evt: MouseEvent) {
         if (!this._asset) {
             return;
         }
@@ -251,12 +418,14 @@ class ScriptInspector extends Panel {
 
         this._btnParse.enabled = false;
         this._btnParse.class.remove(CLASS_ERROR);
+        this.containerErrors.clear();
 
         editor.call('scripts:parse', this._asset, (error, result) => {
             if (this.destroyed) {
                 return;
             } // inspector might have been destroyed while waiting for parse results
             this._btnParse.enabled = true;
+            this._componentInspector.clearParseErrors();
 
             if (error) {
                 this._btnParse.class.add(CLASS_ERROR);
@@ -266,19 +435,12 @@ class ScriptInspector extends Panel {
                 result.scriptsInvalid.forEach((invalidScript) => {
                     this._componentInspector.onParseError(invalidScript, this._scriptName);
                 });
-
-                for (const scriptName in result.scripts) {
-                    const attrInvalid = result.scripts[scriptName].attributesInvalid;
-                    attrInvalid.forEach((err) => {
-                        this._componentInspector.onParseError(err, scriptName);
-                    });
-                }
-
                 const script = result.scripts[this._scriptName];
-                if (script?.attributes) {
-                    this._attributes = result.scripts[this._scriptName].attributes;
-                    this._updateAttributeStatus(this._attributes, this._attributesInspector.value);
-                }
+                this._componentInspector.onValidationIssues(
+                    this._scriptName,
+                    script?.attributesInvalid ?? [],
+                    this._asset
+                );
             }
         });
     }
@@ -287,14 +449,29 @@ class ScriptInspector extends Panel {
      * Updates the status of attribute fields based on the current state of the script. This allows
      * for fields to be hidden or disabled based on the current state of the script.
      *
-     * @param {Attribute} attr - The attribute data
-     * @param {*} state - The current state of the script
-     * @param {string} [path] - The path to the attribute in the state
-     * @param {AttributesInspector} [inspector] - The Attribute Inspector associated with the attribute
-     * @param {Set<string, ASTNode>} [unusedKeys] - Captures all AST nodes that are not used in the current state
+     * @param attr - The attribute data
+     * @param state - The current state of the script
+     * @param path - The path to the attribute in the state
+     * @param inspector - The Attribute Inspector associated with the attribute
+     * @param unusedKeys - Captures all AST nodes that are not used in the current state
      */
-    _updateAttributeStatus(attr, state, path = `components.script.scripts.${this._scriptName}.attributes`, inspector = this._attributesInspector, unusedKeys = null) {
-
+    _updateAttributeStatus(
+        attr: Record<
+            string,
+            {
+                visibleif?: string;
+                enabledif?: string;
+                name: string;
+                type: string;
+                array?: boolean;
+                schema?: Record<string, unknown>;
+            }
+        >,
+        state: Record<string, unknown>,
+        path = `components.script.scripts.${this._scriptName}.attributes`,
+        inspector: AttributesInspector | null = this._attributesInspector,
+        unusedKeys: Set<string> | null = null
+    ) {
         const firstRecursion = !unusedKeys;
 
         // Create a set of all current AST nodes, and remove them as we go, so we can remove the unused ones at the end
@@ -312,7 +489,8 @@ class ScriptInspector extends Panel {
             }
 
             // Specific fields are actually within a LabelGroups, and we want to target this, so we need the parent
-            if (!(field instanceof AssetInput) &&
+            if (
+                !(field instanceof AssetInput) &&
                 !(field instanceof AttributesInspector) &&
                 !(field instanceof ArrayInput) &&
                 field.parent
@@ -328,9 +506,11 @@ class ScriptInspector extends Panel {
             const isVisible = this._evaluateCondition(name, 'visibleif', visibleIf, state) ?? true;
             const isEnabled = this._evaluateCondition(name, 'enabledif', enabledIf, state) ?? true;
 
-            // and update the field with them
-            field.hidden = !isVisible;
-            field.enabled = isEnabled;
+            // and update the field with them. array inputs also sit in a LabelGroup, which has to
+            // follow so the label hides with the array
+            const container = field instanceof ArrayInput && field.parent instanceof LabelGroup ? field.parent : field;
+            container.hidden = !isVisible;
+            container.enabled = isEnabled;
 
             // Only continue if the field is a json or array attribute, ie it has sub attributes
             if (type !== 'json') {
@@ -340,7 +520,13 @@ class ScriptInspector extends Panel {
             if (array) {
                 // If the field is an array, we need to loop over each element
                 field.value.forEach((nestedState, i) => {
-                    this._updateAttributeStatus(schema, nestedState, `${subPath}.${i}`, field._arrayElements[i].element, unusedKeys);
+                    this._updateAttributeStatus(
+                        schema,
+                        nestedState,
+                        `${subPath}.${i}`,
+                        field._arrayElements[i].element,
+                        unusedKeys
+                    );
                 });
             } else {
                 // otherwise recurse into the sub attributes
@@ -350,13 +536,11 @@ class ScriptInspector extends Panel {
 
         // If we are at the first recursion, we need to clear the AST cache for the remaining keys
         if (firstRecursion) {
-            unusedKeys.forEach(key => this._astCache.delete(key));
+            unusedKeys.forEach((key) => this._astCache.delete(key));
         }
-
     }
 
-    _evaluateCondition(name, tag, expression, state) {
-
+    _evaluateCondition(name: string, tag: string, expression: string | undefined, state: Record<string, unknown>) {
         if (!expression) {
             return true;
         }
@@ -374,17 +558,190 @@ class ScriptInspector extends Panel {
         }
     }
 
-    _onClickRemove(evt) {
-        super._onClickRemove(evt);
+    canCopyAttributes() {
+        if (!this._entities || this._entities.length !== 1 || !this._asset) {
+            return false;
+        }
 
+        const definitions = this._asset.get(`data.scripts.${this._scriptName}.attributes`);
+        return !!(definitions && Object.keys(definitions).length);
+    }
+
+    canPasteAttributes() {
+        if (!this._entities || !this._asset) {
+            return false;
+        }
+
+        if (!this._localStorage.has('copy-script-attributes')) {
+            return false;
+        }
+
+        // check that at least one attribute name+type matches
+        let stored;
+        try {
+            stored = JSON.parse(this._localStorage.get('copy-script-attributes') as string);
+        } catch (e) {
+            return false;
+        }
+
+        const targetDefs = this._asset.get(`data.scripts.${this._scriptName}.attributes`);
+        if (!stored || typeof stored !== 'object' || !stored.types || !targetDefs) {
+            return false;
+        }
+
+        for (const name in targetDefs) {
+            if (stored.types[name] && stored.types[name] === targetDefs[name].type) {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    canCopyScript() {
+        return !!(this._entities && this._entities.length === 1);
+    }
+
+    _onCopyScript() {
+        if (!this._entities || !this._entities.length) {
+            return;
+        }
+
+        const data = this._entities[0].get(`components.script.scripts.${this._scriptName}`);
+        this._localStorage.set('copy-script', JSON.stringify(data));
+        this._localStorage.set('copy-script-name', this._scriptName);
+    }
+
+    _onCopyAttributes() {
+        if (!this._entities || !this._entities.length || !this._asset) {
+            return;
+        }
+
+        const values = this._entities[0].get(`components.script.scripts.${this._scriptName}.attributes`);
+        const definitions = this._asset.get(`data.scripts.${this._scriptName}.attributes`);
+
+        // build a type map from definitions
+        const types: Record<string, string> = {};
+        if (definitions) {
+            for (const name in definitions) {
+                types[name] = definitions[name].type;
+            }
+        }
+
+        this._localStorage.set('copy-script-attributes', JSON.stringify({ values, types }));
+    }
+
+    _onPasteAttributes() {
+        if (!this._entities || !this._entities.length || !this._asset) {
+            return;
+        }
+
+        const raw = this._localStorage.get('copy-script-attributes') as string;
+        if (!raw) {
+            return;
+        }
+
+        let stored;
+        try {
+            stored = JSON.parse(raw);
+        } catch (e) {
+            return;
+        }
+
+        if (!stored || typeof stored !== 'object' || !stored.values || !stored.types) {
+            return;
+        }
+
+        const targetDefs = this._asset.get(`data.scripts.${this._scriptName}.attributes`);
+        if (!targetDefs) {
+            return;
+        }
+
+        // find matching attributes (same name + same type)
+        const matchingValues: Record<string, any> = {};
+        for (const name in targetDefs) {
+            if (
+                stored.types[name] &&
+                stored.types[name] === targetDefs[name].type &&
+                Object.prototype.hasOwnProperty.call(stored.values, name)
+            ) {
+                matchingValues[name] = deepCopy(stored.values[name]);
+            }
+        }
+
+        if (!Object.keys(matchingValues).length) {
+            return;
+        }
+
+        const entities = this._entities.slice();
+        const path = `components.script.scripts.${this._scriptName}.attributes`;
+
+        const previous: Record<string, any> = {};
+
+        const redo = () => {
+            for (const entity of entities) {
+                const e = entity.latest();
+                if (!e) {
+                    continue;
+                }
+
+                previous[e.get('resource_id')] = deepCopy(e.get(path));
+
+                const history = e.history.enabled;
+                e.history.enabled = false;
+                for (const attrName in matchingValues) {
+                    e.set(`${path}.${attrName}`, matchingValues[attrName]);
+                }
+                e.history.enabled = history;
+            }
+        };
+
+        const undo = () => {
+            for (const entity of entities) {
+                const e = entity.latest();
+                if (!e) {
+                    continue;
+                }
+
+                if (!(e.get('resource_id') in previous)) {
+                    continue;
+                }
+
+                const prev = previous[e.get('resource_id')];
+
+                const history = e.history.enabled;
+                e.history.enabled = false;
+                e.set(path, prev);
+                e.history.enabled = history;
+            }
+        };
+
+        redo();
+
+        editor.api.globals.history.add({
+            name: `entities.paste[scripts.${this._scriptName}.attributes]`,
+            combine: false,
+            undo: undo,
+            redo: redo
+        });
+    }
+
+    _onDeleteScript() {
         if (!this._entities) {
             return;
         }
 
-        editor.api.globals.entities.removeScript(this._entities.map(e => e.apiEntity), this._scriptName);
+        editor.api.globals.entities.removeScript(
+            this._entities.map((e) => e.apiEntity),
+            this._scriptName
+        );
     }
 
-    _convertAttributeDataToInspectorData(attributeName, attributePath, attributeData) {
+    _convertAttributeDataToInspectorData(
+        attributeName: string,
+        attributePath: string,
+        attributeData: Record<string, unknown>
+    ) {
         let type = attributeData.type;
 
         let fieldArgs = {};
@@ -410,7 +767,6 @@ class ScriptInspector extends Panel {
             } else {
                 fieldArgs = selectInputArgs;
             }
-
         } else if (attributeData.color) {
             type = 'gradient';
             if (attributeData.color.length) {
@@ -439,7 +795,7 @@ class ScriptInspector extends Panel {
 
                     if (attributeData.schema) {
                         attributeData.schema.forEach((field) => {
-                            if (field.hasOwnProperty('default')) {
+                            if (Object.prototype.hasOwnProperty.call(field, 'default')) {
                                 result[field.name] = deepCopy(field.default);
                             } else {
                                 if (field.array) {
@@ -469,16 +825,23 @@ class ScriptInspector extends Panel {
                     fieldArgs.elementArgs = {};
                 }
                 fieldArgs.elementArgs.attributes = attributeData.schema.map((field) => {
-                    return this._convertAttributeDataToInspectorData(field.name, `${attributePath}.${field.name}`, field);
+                    return this._convertAttributeDataToInspectorData(
+                        field.name,
+                        `${attributePath}.${field.name}`,
+                        field
+                    );
                 });
                 fieldArgs.elementArgs.history = this._history;
                 fieldArgs.elementArgs.assets = this._argsAssets;
                 fieldArgs.elementArgs.entities = this._argsEntities;
                 fieldArgs.elementArgs.templateOverridesInspector = this._templateOverridesInspector;
-
             } else {
                 fieldArgs.attributes = attributeData.schema.map((field) => {
-                    return this._convertAttributeDataToInspectorData(field.name, `${attributePath}.${field.name}`, field);
+                    return this._convertAttributeDataToInspectorData(
+                        field.name,
+                        `${attributePath}.${field.name}`,
+                        field
+                    );
                 });
                 fieldArgs.history = this._history;
                 fieldArgs.assets = this._argsAssets;
@@ -491,20 +854,25 @@ class ScriptInspector extends Panel {
             type = `array:${type}`;
         }
 
-        /**
-         * @type {Attribute}
-         */
-        const data = {
+        const data: Attribute = {
             label: attributeData.title || attributeName,
             type: type,
             path: `components.script.scripts.${this._scriptName}.attributes.${attributePath}`,
             tooltip: {
                 title: attributeName,
                 subTitle: this._getAttributeSubtitle(attributeData),
-                description: attributeData.description || ''
+                // the reference tooltip renders html, and this text comes from the script
+                description: escapeHtml(attributeData.description || '')
             },
             args: fieldArgs
         };
+
+        // Attach warnings to tooltip and mark as warning if present
+        const warnings = this._attributeWarnings && this._attributeWarnings.get(attributeName);
+        if (warnings && warnings.length) {
+            data.tooltip.warnings = warnings;
+            data.warning = true;
+        }
 
         if (attributeData.default !== undefined) {
             data.value = attributeData.default;
@@ -512,7 +880,7 @@ class ScriptInspector extends Panel {
 
         // add additional properties
         ['precision', 'step', 'min', 'max', 'placeholder'].forEach((field) => {
-            if (attributeData.hasOwnProperty(field)) {
+            if (Object.prototype.hasOwnProperty.call(attributeData, field)) {
                 data.args[field] = attributeData[field];
             }
         });
@@ -520,7 +888,7 @@ class ScriptInspector extends Panel {
         return data;
     }
 
-    _getAttributeSubtitle(attributeData) {
+    _getAttributeSubtitle(attributeData: Record<string, unknown>) {
         let subTitle = ATTRIBUTE_SUBTITLES[attributeData.type];
 
         if (attributeData.type === 'curve') {
@@ -540,7 +908,7 @@ class ScriptInspector extends Panel {
         return subTitle;
     }
 
-    _onAddAttribute(asset, name, index) {
+    _onAddAttribute(asset: AssetObserver, name: string, index: number) {
         if (this._asset !== asset || !this._asset) {
             return;
         }
@@ -554,7 +922,7 @@ class ScriptInspector extends Panel {
         this._attributesInspector.addAttribute(inspectorData, index);
     }
 
-    _onRemoveAttribute(asset, name) {
+    _onRemoveAttribute(asset: AssetObserver, name: string) {
         if (this._asset !== asset || !this._asset) {
             return;
         }
@@ -562,12 +930,12 @@ class ScriptInspector extends Panel {
         this._attributesInspector.removeAttribute(`components.script.scripts.${this._scriptName}.attributes.${name}`);
     }
 
-    _onChangeAttribute(asset, name) {
+    _onChangeAttribute(asset: AssetObserver, name: string) {
         if (this._asset !== asset || !this._asset) {
             return;
         }
 
-        this._changedAttributes[name] = true;
+        this._changedAttributes.add(name);
 
         if (this._timeoutChangeAttributes) {
             clearTimeout(this._timeoutChangeAttributes);
@@ -582,7 +950,7 @@ class ScriptInspector extends Panel {
 
             const order = this._asset.get(`data.scripts.${this._scriptName}.attributesOrder`);
 
-            for (const attr in this._changedAttributes) {
+            for (const attr of this._changedAttributes) {
                 const index = order.indexOf(attr);
                 if (index >= 0) {
                     this._onRemoveAttribute(asset, attr);
@@ -590,19 +958,22 @@ class ScriptInspector extends Panel {
                 }
             }
 
-            this._changedAttributes = {};
+            this._changedAttributes.clear();
         });
     }
 
-    _onMoveAttribute(asset, name, index) {
+    _onMoveAttribute(asset: AssetObserver, name: string, index: number) {
         if (this._asset !== asset || !this._asset) {
             return;
         }
 
-        this._attributesInspector.moveAttribute(`components.script.scripts.${this._scriptName}.attributes.${name}`, index);
+        this._attributesInspector.moveAttribute(
+            `components.script.scripts.${this._scriptName}.attributes.${name}`,
+            index
+        );
     }
 
-    _onPrimaryScriptSet(asset) {
+    _onPrimaryScriptSet(asset: AssetObserver) {
         this._asset = asset;
         this.class.remove(CLASS_SCRIPT_INVALID);
         this._initializeScriptAttributes();
@@ -619,7 +990,7 @@ class ScriptInspector extends Panel {
         this._tooltipInvalid.description = this._getInvalidTooltipText();
     }
 
-    link(entities) {
+    link(entities: EntityObserver[]) {
         this.unlink();
 
         this._entities = entities;
@@ -647,7 +1018,7 @@ class ScriptInspector extends Panel {
             this._timeoutChangeAttributes = null;
         }
 
-        this._changedAttributes = {};
+        this._changedAttributes.clear();
     }
 
     destroy() {
@@ -655,7 +1026,7 @@ class ScriptInspector extends Panel {
             return;
         }
 
-        this._editorEvents.forEach(e => e.unbind());
+        this._editorEvents.forEach((e) => e.unbind());
         this._editorEvents.length = 0;
 
         super.destroy();
@@ -663,18 +1034,30 @@ class ScriptInspector extends Panel {
 }
 
 class ScriptComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _argsAssets: ObserverList;
+
+    _argsEntities: ObserverList;
+
+    private _scriptPanels: Record<string, ScriptInspector> = {};
+
+    private _containerScripts: Container;
+
+    private _selectScript: SelectInput;
+
+    private _dirtyScripts = new Set<string>();
+
+    private _rafDirtyScripts: number | null = null;
+
+    private _updateScriptsTimeout: ReturnType<typeof setTimeout> | null = null;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'script';
 
         super(args);
 
-        this._scriptPanels = {};
-
         this._argsAssets = args.assets;
         this._argsEntities = args.entities;
-
-        this._editorEvents = [];
 
         this._selectScript = new SelectInput({
             placeholder: '+ ADD SCRIPT',
@@ -697,23 +1080,135 @@ class ScriptComponentInspector extends ComponentInspector {
 
         this._containerScripts.on('child:dragend', this._onDragEnd.bind(this));
 
-        this._dirtyScripts = new Set();
-        this._dirtyScriptsTimeout = null;
-
         if (this._templateOverridesInspector) {
-            this._templateOverridesInspector.registerElementForPath('components.script.order', this, this._tooltipGroup);
+            this._templateOverridesInspector.registerElementForPath(
+                'components.script.order',
+                this,
+                this._tooltipGroup
+            );
         }
-
-        this._updateScriptsTimeout = null;
     }
 
-    _createScriptPanel(scriptName) {
+    _getContextMenuItems() {
+        return [
+            ...super._getContextMenuItems(),
+            {
+                text: 'Paste Script',
+                icon: 'E348',
+                onSelect: this._onPasteScript.bind(this),
+                onIsEnabled: () => {
+                    if (!this._localStorage.has('copy-script') || !this._localStorage.has('copy-script-name')) {
+                        return false;
+                    }
+                    try {
+                        const data = JSON.parse(this._localStorage.get('copy-script') as string);
+                        return !!(data && typeof data === 'object');
+                    } catch (e) {
+                        return false;
+                    }
+                }
+            }
+        ];
+    }
+
+    _onPasteScript() {
+        const raw = this._localStorage.get('copy-script') as string;
+        if (!raw) {
+            return;
+        }
+
+        let data;
+        try {
+            data = JSON.parse(raw);
+        } catch (e) {
+            return;
+        }
+
+        const scriptName = this._localStorage.get('copy-script-name') as string;
+        if (!scriptName || !data || typeof data !== 'object') {
+            return;
+        }
+
+        if (!this._entities || !this._entities.length) {
+            return;
+        }
+
+        const entities = this._entities.slice();
+
+        // separate entities that already have this script from those that don't
+        const entitiesWithScript = entities.filter((e) => e.has(`components.script.scripts.${scriptName}`));
+        const entitiesWithoutScript = entities.filter((e) => !e.has(`components.script.scripts.${scriptName}`));
+
+        // for entities that already have the script, set the data directly with undo/redo
+        if (entitiesWithScript.length) {
+            const path = `components.script.scripts.${scriptName}`;
+            const previous: Record<string, any> = {};
+
+            const redo = () => {
+                for (const entity of entitiesWithScript) {
+                    const e = entity.latest();
+                    if (!e) {
+                        continue;
+                    }
+
+                    previous[e.get('resource_id')] = deepCopy(e.get(path));
+
+                    const history = e.history.enabled;
+                    e.history.enabled = false;
+                    e.set(path, deepCopy(data));
+                    e.history.enabled = history;
+                }
+            };
+
+            const undo = () => {
+                for (const entity of entitiesWithScript) {
+                    const e = entity.latest();
+                    if (!e) {
+                        continue;
+                    }
+
+                    if (!(e.get('resource_id') in previous)) {
+                        continue;
+                    }
+
+                    const prev = previous[e.get('resource_id')];
+
+                    const history = e.history.enabled;
+                    e.history.enabled = false;
+                    e.set(path, prev);
+                    e.history.enabled = history;
+                }
+            };
+
+            redo();
+
+            editor.api.globals.history.add({
+                name: `entities.paste[scripts.${scriptName}]`,
+                combine: false,
+                undo: undo,
+                redo: redo
+            });
+        }
+
+        // for entities that don't have the script, add it via the API
+        if (entitiesWithoutScript.length) {
+            editor.api.globals.entities.addScript(
+                entitiesWithoutScript.map((e) => e.apiEntity),
+                scriptName,
+                {
+                    enabled: data.enabled,
+                    attributes: data.attributes ? deepCopy(data.attributes) : {}
+                }
+            );
+        }
+    }
+
+    _createScriptPanel(scriptName: string) {
         const panel = new ScriptInspector({
             componentInspector: this,
             scriptName: scriptName,
             flex: true,
             collapsible: true,
-            removable: true,
             assets: this._argsAssets,
             entities: this._argsEntities,
             templateOverridesInspector: this._templateOverridesInspector,
@@ -736,19 +1231,19 @@ class ScriptComponentInspector extends ComponentInspector {
     }
 
     _deferUpdateDirtyScripts() {
-        if (this._dirtyScriptsTimeout) {
-            cancelAnimationFrame(this._dirtyScriptsTimeout);
+        if (this._rafDirtyScripts) {
+            cancelAnimationFrame(this._rafDirtyScripts);
         }
 
-        this._dirtyScriptsTimeout = requestAnimationFrame(this._updateDirtyScripts.bind(this));
+        this._rafDirtyScripts = requestAnimationFrame(this._updateDirtyScripts.bind(this));
     }
 
     _updateDirtyScripts() {
-        if (this._dirtyScriptsTimeout) {
-            cancelAnimationFrame(this._dirtyScriptsTimeout);
+        if (this._rafDirtyScripts) {
+            cancelAnimationFrame(this._rafDirtyScripts);
         }
 
-        this._dirtyScriptsTimeout = null;
+        this._rafDirtyScripts = null;
 
         if (this._dirtyScripts.size) {
             this._updateScripts(this._dirtyScripts);
@@ -757,7 +1252,7 @@ class ScriptComponentInspector extends ComponentInspector {
         this._dirtyScripts = new Set();
     }
 
-    _updateScripts(filterScriptsSet) {
+    _updateScripts(filterScriptsSet?: Set<string>) {
         if (!this._entities) {
             return;
         }
@@ -823,18 +1318,19 @@ class ScriptComponentInspector extends ComponentInspector {
     _findUnparsedScripts() {
         let assets = this._argsAssets.array();
 
-        assets = assets.filter(a => a.get('type') === 'script');
+        assets = assets.filter((a) => a.get('type') === 'script');
 
         return assets.filter((a) => {
-            return a.get('data.lastParsedHash') === '0' &&
-                a.get('file.hash');
+            return a.get('data.lastParsedHash') === '0' && a.get('file.hash');
         });
     }
 
-    _parseUnparsedScripts(assets) {
-        assets.forEach(a => editor.call('scripts:parse', a, (err) => {
-            a.set('data.lastParsedHash', a.get('file.hash'));
-        }));
+    _parseUnparsedScripts(assets: Observer[]) {
+        assets.forEach((a) =>
+            editor.call('scripts:parse', a, (err) => {
+                a.set('data.lastParsedHash', a.get('file.hash'));
+            })
+        );
     }
 
     _findDropdownScripts() {
@@ -872,19 +1368,21 @@ class ScriptComponentInspector extends ComponentInspector {
             return 0;
         });
 
-        const result = scripts.filter((s) => {
-            return counts[s] !== this._entities.length;
-        }).map((s) => {
-            return {
-                v: s,
-                t: s
-            };
-        });
+        const result = scripts
+            .filter((s) => {
+                return counts[s] !== this._entities.length;
+            })
+            .map((s) => {
+                return {
+                    v: s,
+                    t: s
+                };
+            });
 
         return result;
     }
 
-    _onSelectScript(script) {
+    _onSelectScript(script: string) {
         if (!script) {
             return;
         }
@@ -893,41 +1391,50 @@ class ScriptComponentInspector extends ComponentInspector {
 
         this._selectScript.blur();
 
-        editor.api.globals.entities.addScript(this._entities.map(e => e.apiEntity), script);
+        editor.api.globals.entities.addScript(
+            this._entities.map((e) => e.apiEntity),
+            script
+        );
     }
 
-    _onCreateScript(script) {
+    _onCreateScript(script: string) {
         this._selectScript.blur();
 
         const filename = editor.call('picker:script-create:validate', script);
         const folder = editor.call('assets:panel:currentFolder');
 
         // Copy entities reference in case focus changed during script creation
-        const entities = [...this._entities.map(e => e.apiEntity)];
+        const entities = [...this._entities.map((e) => e.apiEntity)];
 
         const onFilename = (filename) => {
-            editor.call('assets:create:script', {
-                filename: filename,
-                parent: folder && folder.apiAsset
-            }, (asset) => {
-                const scripts = asset.get('data.scripts');
-                if (scripts) {
-                    const keys = Object.keys(scripts);
-                    if (keys.length === 1) {
-                        editor.api.globals.entities.addScript(entities, keys[0]);
+            editor.call(
+                'assets:create:script',
+                {
+                    filename: filename,
+                    parent: folder && folder.apiAsset
+                },
+                (asset) => {
+                    const scripts = asset.get('data.scripts');
+                    if (scripts) {
+                        const keys = Object.keys(scripts);
+                        if (keys.length === 1) {
+                            editor.api.globals.entities.addScript(entities, keys[0]);
+                        }
                     }
                 }
-            });
+            );
         };
 
         if (filename) {
             onFilename(filename);
         } else {
-            editor.call('picker:script-create', onFilename, script);
+            const validate = (name: string) =>
+                editor.call('assets:script:checkCollision', name, folder && folder.apiAsset);
+            editor.call('picker:script-create', onFilename, script, validate);
         }
     }
 
-    _onDragEnd(scriptInspector, newIndex, oldIndex) {
+    _onDragEnd(scriptInspector: ScriptInspector, newIndex: number, oldIndex: number) {
         if (!this._entities || this._entities.length !== 1 || newIndex === oldIndex) {
             return;
         }
@@ -953,8 +1460,9 @@ class ScriptComponentInspector extends ComponentInspector {
         }
     }
 
-    onParseError(error, scriptName) {
-        if (!this._scriptPanels[scriptName]) {
+    onParseError(error: string, scriptName: string) {
+        const panel = this._scriptPanels[scriptName];
+        if (!panel) {
             return;
         }
 
@@ -963,52 +1471,189 @@ class ScriptComponentInspector extends ComponentInspector {
             text: error
         });
 
-        this._scriptPanels[scriptName].containerErrors.append(label);
-        this._scriptPanels[scriptName].containerErrors.hidden = false;
+        panel.containerErrors.append(label);
+        panel.containerErrors.hidden = false;
     }
 
-    link(entities) {
+    clearValidationIssues(scriptName?: string) {
+        // Re-initialize specific script
+        if (scriptName) {
+            const panel = this._scriptPanels[scriptName];
+            panel?._initializeScriptAttributes();
+            return;
+        }
+        // Re-initialize all scripts
+        for (const name in this._scriptPanels) {
+            const panel = this._scriptPanels[name];
+            panel?._initializeScriptAttributes();
+        }
+    }
+
+    onValidationIssues(scriptName: string, issues: any[], asset: any) {
+        const panel = this._scriptPanels[scriptName];
+        if (!panel) {
+            return;
+        }
+
+        // Start by clearing any existing UI for this script
+        this.clearValidationIssues(scriptName);
+
+        const fileNameFallback = asset && asset.get ? asset.get('name') || 'unknown' : 'unknown';
+
+        // Separate warnings and errors
+        const warnings = [];
+        const richErrors = [];
+        const simpleErrors = [];
+
+        (issues || []).forEach((issue) => {
+            if (typeof issue === 'string') {
+                simpleErrors.push(issue);
+                return;
+            }
+            if (issue && issue.severity === 4) {
+                warnings.push(issue);
+                return;
+            }
+            if (issue) {
+                richErrors.push(issue);
+            }
+        });
+
+        // Build per-attribute warnings map for this panel
+        if (warnings.length) {
+            const warningsByAttr = new Map();
+            warnings.forEach((warning) => {
+                const name = warning.name || 'unknown';
+                const firstSentence = warning.message ? warning.message.split('.')[0] : '';
+                if (!warningsByAttr.has(name)) {
+                    warningsByAttr.set(name, []);
+                }
+                warningsByAttr.get(name).push(firstSentence);
+            });
+            panel._attributeWarnings = warningsByAttr;
+
+            // Rebuild attributes so warnings reflect in labels/tooltips
+            if (panel._attributesInspector) {
+                panel._attributesInspector.destroy();
+                panel._attributesInspector = null;
+            }
+            panel._initializeScriptAttributes();
+
+            // Log warnings to console with click-through
+            warnings.forEach((warning) => {
+                const fileName = warning.fileName || fileNameFallback;
+                const location = `${fileName}:${warning.startLineNumber}:${warning.startColumn}`;
+                editor.call('console:warn', `${location} - (${warning.name}) ${warning.message}`, () => {
+                    editor.call('picker:codeeditor', asset, {
+                        line: warning.startLineNumber,
+                        col: warning.startColumn
+                    });
+                });
+            });
+        }
+
+        // Render errors inline under the script header
+        if (richErrors.length || simpleErrors.length) {
+            const errorContainer = new Container({
+                class: 'script-asset-inspector-attribute-error-container',
+                flex: true
+            });
+
+            const header = new Label({
+                class: [CLASS_ERROR, CLASS_SCRIPT, 'script-asset-inspector-attribute-error'],
+                text: 'This script contains invalid attributes:'
+            });
+            errorContainer.append(header);
+
+            // Rich errors with positions
+            richErrors.forEach((err) => {
+                const fileName = err.fileName || fileNameFallback;
+                const location = `${fileName}:${err.startLineNumber}:${err.startColumn}`;
+                const firstSentence = err.message ? err.message.split('.')[0] : '';
+
+                const line = new Label({
+                    class: [CLASS_ERROR, 'clickable-error'],
+                    text: `${location} - ${firstSentence}`
+                });
+                line.dom.addEventListener('click', () => {
+                    editor.call('picker:codeeditor', asset, {
+                        line: err.startLineNumber,
+                        col: err.startColumn,
+                        error: true
+                    });
+                });
+                errorContainer.append(line);
+
+                // Console
+                editor.call('console:error', `${location} - (${err.name}) ${err.message}`, () => {
+                    editor.call('picker:codeeditor', asset, {
+                        line: err.startLineNumber,
+                        col: err.startColumn,
+                        error: true
+                    });
+                });
+            });
+
+            // Simple error strings
+            simpleErrors.forEach((msg) => {
+                const line = new Label({ class: [CLASS_ERROR], text: msg });
+                errorContainer.append(line);
+                editor.call('console:error', `${fileNameFallback} - ${msg}`);
+            });
+
+            // Insert before attributes inspector to appear under header
+            panel.appendBefore(errorContainer, panel._attributesInspector);
+            panel._attributesErrorContainer = errorContainer;
+        }
+    }
+
+    link(entities: EntityObserver[]) {
         super.link(entities);
 
         this._updateScripts();
 
         entities.forEach((e) => {
-            this._entityEvents.push(e.on('components.script.order:remove', (value) => {
-                this._dirtyScripts.add(value);
-                this._deferUpdateDirtyScripts();
-            }));
+            this._entityEvents.push(
+                e.on('components.script.order:remove', (value) => {
+                    this._dirtyScripts.add(value);
+                    this._deferUpdateDirtyScripts();
+                })
+            );
 
-            this._entityEvents.push(e.on('components.script.order:insert', (value) => {
-                this._dirtyScripts.add(value);
-                this._deferUpdateDirtyScripts();
-            }));
+            this._entityEvents.push(
+                e.on('components.script.order:insert', (value) => {
+                    this._dirtyScripts.add(value);
+                    this._deferUpdateDirtyScripts();
+                })
+            );
 
-            this._entityEvents.push(e.on('components.script.order:move', (value) => {
-                this._dirtyScripts.add(value);
-                this._deferUpdateDirtyScripts();
-            }));
+            this._entityEvents.push(
+                e.on('components.script.order:move', (value) => {
+                    this._dirtyScripts.add(value);
+                    this._deferUpdateDirtyScripts();
+                })
+            );
 
-            this._entityEvents.push(e.on('components.script.order:set', (value) => {
-                if (!value) {
-                    return;
-                }
+            this._entityEvents.push(
+                e.on('components.script.order:set', (value) => {
+                    if (!value) {
+                        return;
+                    }
 
-                value.forEach((script) => {
-                    this._dirtyScripts.add(script);
-                });
-                this._deferUpdateDirtyScripts();
-            }));
+                    value.forEach((script) => {
+                        this._dirtyScripts.add(script);
+                    });
+                    this._deferUpdateDirtyScripts();
+                })
+            );
         });
 
-        this._editorEvents.push(editor.on('assets:scripts:add', this._onScriptAddOrRemove.bind(this)));
-        this._editorEvents.push(editor.on('assets:scripts:remove', this._onScriptAddOrRemove.bind(this)));
+        this._entityEvents.push(editor.on('assets:scripts:add', this._onScriptAddOrRemove.bind(this)));
+        this._entityEvents.push(editor.on('assets:scripts:remove', this._onScriptAddOrRemove.bind(this)));
     }
 
     unlink() {
         super.unlink();
-
-        this._editorEvents.forEach(evt => evt.unbind());
-        this._editorEvents.length = 0;
 
         this._selectScript.close();
         this._selectScript.value = '';
@@ -1016,8 +1661,9 @@ class ScriptComponentInspector extends ComponentInspector {
         this._scriptPanels = {};
         this._dirtyScripts = new Set();
 
-        if (this._dirtyScriptsTimeout) {
-            cancelAnimationFrame(this._dirtyScriptsTimeout);
+        if (this._rafDirtyScripts) {
+            cancelAnimationFrame(this._rafDirtyScripts);
+            this._rafDirtyScripts = null;
         }
 
         if (this._updateScriptsTimeout) {
@@ -1031,9 +1677,7 @@ class ScriptComponentInspector extends ComponentInspector {
             return;
         }
 
-        if (this._templateOverridesInspector) {
-            this._templateOverridesInspector.unregisterElementForPath('components.script.order');
-        }
+        this._templateOverridesInspector?.unregisterElementForPath('components.script.order');
 
         super.destroy();
     }

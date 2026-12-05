@@ -3,14 +3,28 @@ editor.once('load', () => {
      * Given asset and instance entity data, and the guid of the instance root,
      * return data about the instance's overrides.
      *
-     * @param {object} asset - Asset data
-     * @param {object} instance - Instance data
-     * @param {string} instRootId - The guid of the instance root
-     * @returns {object} An object with fields 'conflicts',
+     * @param asset - Asset data
+     * @param instance - Instance data
+     * @param instRootId - The guid of the instance root
+     * @returns An object with fields 'conflicts',
      * 'addedEntities' and 'deletedEntities'
      */
     class FindInstanceOverrides {
-        constructor(asset, instance, instRootId) {
+        asset: Record<string, unknown>;
+
+        instance: Record<string, unknown>;
+
+        instRootId: string;
+
+        overrides: Record<string, unknown>;
+
+        srcToDst: Record<string, string>;
+
+        typeToInstData: Record<string, unknown>;
+
+        assetIdentity: Record<string, string>;
+
+        constructor(asset: Record<string, unknown>, instance: Record<string, unknown>, instRootId: string) {
             this.asset = asset;
 
             this.instance = instance;
@@ -51,27 +65,13 @@ editor.once('load', () => {
         }
 
         makeInstData() {
-            return editor.call(
-                'template:utils',
-                'makeInstanceData',
-                this.instance.entities,
-                this.srcToDst
-            );
+            return editor.call('template:utils', 'makeInstanceData', this.instance.entities, this.srcToDst);
         }
 
         makeAssetData() {
-            this.assetIdentity = editor.call(
-                'template:utils',
-                'makeIdToIdMap',
-                this.asset.entities
-            );
+            this.assetIdentity = editor.call('template:utils', 'makeIdToIdMap', this.asset.entities);
 
-            return editor.call(
-                'template:utils',
-                'makeInstanceData',
-                this.asset.entities,
-                this.assetIdentity
-            );
+            return editor.call('template:utils', 'makeInstanceData', this.asset.entities, this.assetIdentity);
         }
 
         setScriptAttrs() {
@@ -111,13 +111,8 @@ editor.once('load', () => {
             });
         }
 
-        markEntityReference(conflict) {
-            editor.call(
-                'template:utils',
-                'setEntReferenceIfNeeded',
-                conflict,
-                this.scriptAttrs
-            );
+        markEntityReference(conflict: Record<string, unknown>): void {
+            editor.call('template:utils', 'setEntReferenceIfNeeded', conflict, this.scriptAttrs);
         }
 
         addMapToTemplIdConflicts() {
@@ -135,7 +130,7 @@ editor.once('load', () => {
         }
     }
 
-    const getAssetData = function (id) {
+    const getAssetData = function (id: number) {
         const asset = editor.call('assets:get', id);
         return asset && asset.get('data');
     };
@@ -145,16 +140,17 @@ editor.once('load', () => {
      * the key 'entities' (so that the format is consistent with
      * template asset data).
      *
-     * @param {object} root - The root entity of a template instance
-     * @returns {object} Instance data
+     * @param root - The root entity of a template instance
+     * @param root.get - Method to get property values by key
+     * @returns Instance data
      */
-    const getInstanceData = function (root) {
+    const getInstanceData = function (root: { get: (key: string) => unknown }): Record<string, unknown> {
         const ents = editor.call('template:utils', 'getAllEntitiesInSubtree', root, []);
 
         const h = { entities: {} };
 
         ents.forEach((ent) => {
-            const id = ent.get('resource_id');
+            const id = ent.get('resource_id') as string;
 
             h.entities[id] = ent.json();
         });
@@ -167,22 +163,25 @@ editor.once('load', () => {
      * and return data about its overrides by comparing it
      * with the corresponding template asset.
      *
-     * @param {object} root - The root entity of a template instance
-     * @returns {object} An object with fields 'conflicts',
+     * @param root - The root entity of a template instance
+     * @returns An object with fields 'conflicts',
      * 'addedEntities' and 'deletedEntities'. Return null if template asset not found.
      */
-    editor.method('templates:computeOverrides', (root) => {
-        const templateId = root.get('template_id');
+    editor.method(
+        'templates:computeOverrides',
+        (root: { get: (key: string) => unknown }): Record<string, unknown> | null => {
+            const templateId = root.get('template_id');
 
-        const asset = getAssetData(templateId);
-        if (!asset) {
-            return null;
+            const asset = getAssetData(templateId);
+            if (!asset) {
+                return null;
+            }
+
+            const instance = getInstanceData(root);
+
+            const instRootId = root.get('resource_id');
+
+            return new FindInstanceOverrides(asset, instance, instRootId).run();
         }
-
-        const instance = getInstanceData(root);
-
-        const instRootId = root.get('resource_id');
-
-        return new FindInstanceOverrides(asset, instance, instRootId).run();
-    });
+    );
 });

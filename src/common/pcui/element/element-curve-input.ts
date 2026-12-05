@@ -1,42 +1,80 @@
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element, Canvas } from '@playcanvas/pcui';
+import { Curve } from 'playcanvas';
 
-import { deepCopy } from '../../utils.ts';
-import { CLASS_MULTIPLE_VALUES } from '../constants.ts';
-
-/**
- * @import { ElementArgs } from '@playcanvas/pcui';
- */
+import { deepCopy } from '../../utils';
+import { CLASS_MULTIPLE_VALUES } from '../constants';
 
 const CLASS_CURVE = 'pcui-curve';
 
 /**
- * @typedef CurveInputArgs
- * @property {number} [lineWidth] - The width of the rendered lines in pixels.
- * @property {number} [min] - The minimum value that curves can take.
- * @property {number} [max] - The maximum value that curves can take.
- * @property {number} [verticalValue] - The default maximum and minimum values to show if min
- * and max are undefined.
- * @property {boolean} [hideRandomize] - Whether to hide the randomize button in the curve
- * picker.
+ * The arguments for the {@link CurveInput} constructor.
  */
+type CurveInputArgs = {
+    /** The width of the rendered lines in pixels. */
+    lineWidth?: number;
+    /** The minimum value that curves can take. */
+    min?: number;
+    /** The maximum value that curves can take. */
+    max?: number;
+    /** The default maximum and minimum values to show if min and max are undefined. */
+    verticalValue?: number;
+    /** Whether to hide the randomize button in the curve picker. */
+    hideRandomize?: boolean;
+    /** The initial value */
+    value?: any;
+    /** If true the input will flash when changed */
+    renderChanges?: boolean;
+    /** The curves configuration */
+    curves?: any;
+} & ElementArgs;
 
 /**
  * Shows a curve or curveset.
- *
- * @property {boolean} renderChanges If true the input will flash when changed.
  */
 class CurveInput extends Element {
-    /**
-     * Creates a new CurveInput.
-     *
-     * @param {CurveInputArgs & ElementArgs} [args] - The arguments.
-     */
-    constructor(args) {
-        args = Object.assign({
-            tabIndex: 0
-        }, args);
+    private _canvas: Canvas;
 
-        super(args);
+    private _pickerChanging: boolean;
+
+    private _combineHistory: boolean;
+
+    private _historyPostfix: string | null;
+
+    private _domEventKeyDown: (evt: KeyboardEvent) => void;
+
+    private _domEventFocus: (evt: FocusEvent) => void;
+
+    private _domEventBlur: (evt: FocusEvent) => void;
+
+    private _lineWidth: number;
+
+    private _min: number;
+
+    private _max: number;
+
+    private _value: any;
+
+    private _pickerArgs: {
+        min?: number;
+        max?: number;
+        verticalValue?: number;
+        curves?: any;
+        hideRandomize?: boolean;
+        keepZoom?: boolean;
+    };
+
+    private _resizeInterval: ReturnType<typeof setInterval> | null;
+
+    renderChanges: boolean;
+
+    constructor(args: CurveInputArgs = {}) {
+        const elementArgs: CurveInputArgs = {
+            tabIndex: 0,
+            ...args
+        };
+
+        super(elementArgs);
 
         this.class.add(CLASS_CURVE);
 
@@ -129,7 +167,7 @@ class CurveInput extends Element {
         }
     }
 
-    _onKeyDown(evt) {
+    _onKeyDown(evt: KeyboardEvent) {
         // escape blurs the field
         if (evt.keyCode === 27) {
             this.blur();
@@ -146,20 +184,22 @@ class CurveInput extends Element {
         this._openCurvePicker();
     }
 
-    _onFocus(evt) {
+    _onFocus(evt: FocusEvent) {
         this.emit('focus');
     }
 
-    _onBlur(evt) {
+    _onBlur(evt: FocusEvent) {
         this.emit('blur');
     }
 
     _getDefaultValue() {
-        return [{
-            type: 4,
-            keys: [0, 0],
-            betweenCurves: false
-        }];
+        return [
+            {
+                type: 4,
+                keys: [0, 0],
+                betweenCurves: false
+            }
+        ];
     }
 
     _openCurvePicker() {
@@ -207,12 +247,15 @@ class CurveInput extends Element {
 
         let evtPickerChanged = editor.on('picker:curve:change', this._onPickerChange.bind(this));
 
-        let evtRefreshPicker = this.on('change', (value) => {
-            const args = Object.assign({
-                keepZoom: true
-            }, this._pickerArgs);
+        let evtRefreshPicker = this.on('change', () => {
+            const args = Object.assign(
+                {
+                    keepZoom: true
+                },
+                this._pickerArgs
+            );
 
-            editor.call('picker:curve:set', value, args);
+            editor.call('picker:curve:set', this.value, args);
         });
 
         editor.once('picker:curve:close', () => {
@@ -227,7 +270,7 @@ class CurveInput extends Element {
         });
     }
 
-    _onPickerChange(paths, values) {
+    _onPickerChange(paths: string[], values: any) {
         if (!this.value) {
             return;
         }
@@ -255,7 +298,7 @@ class CurveInput extends Element {
         this.value = value;
     }
 
-    _getMinMaxValues(value) {
+    _getMinMaxValues(value: any) {
         let minValue = Infinity;
         let maxValue = -Infinity;
 
@@ -264,13 +307,13 @@ class CurveInput extends Element {
                 value = [value];
             }
 
-            value.forEach((value) => {
+            value.forEach((value: any) => {
                 if (!value || !value.keys || !value.keys.length) {
                     return;
                 }
 
                 if (Array.isArray(value.keys[0])) {
-                    value.keys.forEach((data) => {
+                    value.keys.forEach((data: number[]) => {
                         for (let i = 1; i < data.length; i += 2) {
                             if (data[i] > maxValue) {
                                 maxValue = data[i];
@@ -319,7 +362,7 @@ class CurveInput extends Element {
     // clamp val between min and max only if it's less / above them but close to them
     // this is mostly to allow splines to go over the limit but if they are too close to
     // the edge then they will avoid rendering half-height lines
-    _clampEdge(val, min, max) {
+    _clampEdge(val: number, min: number, max: number) {
         if (val < min && val > min - 2) {
             return min;
         }
@@ -329,26 +372,27 @@ class CurveInput extends Element {
         return val;
     }
 
-    _convertValueToCurves(value) {
+    _convertValueToCurves(value: { keys: number[] | number[][]; type?: number }) {
         if (!value || !value.keys || !value.keys.length) {
             return null;
         }
 
-        if (value.keys[0].length !== undefined) {
-            return value.keys.map((data) => {
-                const curve = new pc.Curve(data);
+        if (Array.isArray(value.keys[0])) {
+            return (value.keys as number[][]).map((data: number[]) => {
+                const keys = Array.isArray(data?.[0]) ? data[0] : data;
+                const curve = new Curve(keys || []);
                 curve.type = value.type;
                 return curve;
             });
         }
 
-        const curve = new pc.Curve(value.keys);
+        const curve = new Curve(value.keys as number[]);
         curve.type = value.type;
         return [curve];
     }
 
     _renderCurves() {
-        const canvas = this._canvas.dom;
+        const canvas = this._canvas.dom as HTMLCanvasElement;
         const context = canvas.getContext('2d');
         const value = this.value;
 
@@ -362,7 +406,12 @@ class CurveInput extends Element {
         context.clearRect(0, 0, width, height);
 
         const curveColors = ['rgb(255, 0, 0)', 'rgb(0, 255, 0)', 'rgb(133, 133, 252)', 'rgb(255, 255, 255)'];
-        const fillColors = ['rgba(255, 0, 0, 0.5)', 'rgba(0, 255, 0, 0.5)', 'rgba(133, 133, 252, 0.5)', 'rgba(255, 255, 255, 0.5)'];
+        const fillColors = [
+            'rgba(255, 0, 0, 0.5)',
+            'rgba(0, 255, 0, 0.5)',
+            'rgba(133, 133, 252, 0.5)',
+            'rgba(255, 255, 255, 0.5)'
+        ];
 
         const minMax = this._getMinMaxValues(value);
 
@@ -377,7 +426,8 @@ class CurveInput extends Element {
             return;
         }
 
-        const secondaryCurves = value[0].betweenCurves && value.length > 1 ? this._convertValueToCurves(value[1]) : null;
+        const secondaryCurves =
+            value[0].betweenCurves && value.length > 1 ? this._convertValueToCurves(value[1]) : null;
 
         const minValue = minMax[0];
         const maxValue = minMax[1];
@@ -394,19 +444,33 @@ class CurveInput extends Element {
             context.fillStyle = fillColors[i];
 
             context.beginPath();
-            context.moveTo(0, this._clampEdge(height * (1 - (primaryCurves[i].value(0) - minValue) / (maxValue - minValue)), 1, height - 1));
+            context.moveTo(
+                0,
+                this._clampEdge(
+                    height * (1 - (primaryCurves[i].value(0) - minValue) / (maxValue - minValue)),
+                    1,
+                    height - 1
+                )
+            );
 
             const precision = 1;
 
             for (let x = 0; x < Math.floor(width / precision); x++) {
-                const val = primaryCurves[i].value(x * precision / width);
-                context.lineTo(x * precision, this._clampEdge(height * (1 - (val - minValue) / (maxValue - minValue)), 1, height - 1));
+                const val = primaryCurves[i].value((x * precision) / width);
+                context.lineTo(
+                    x * precision,
+                    this._clampEdge(height * (1 - (val - minValue) / (maxValue - minValue)), 1, height - 1)
+                );
             }
 
-            if (secondaryCurves) {
+            const secondaryCurve = secondaryCurves?.[i];
+            if (secondaryCurve) {
                 for (let x = Math.floor(width / precision); x >= 0; x--) {
-                    const val = secondaryCurves[i].value(x * precision / width);
-                    context.lineTo(x * precision, this._clampEdge(height * (1 - (val - minValue) / (maxValue - minValue)), 1, height - 1));
+                    const val = secondaryCurve.value((x * precision) / width);
+                    context.lineTo(
+                        x * precision,
+                        this._clampEdge(height * (1 - (val - minValue) / (maxValue - minValue)), 1, height - 1)
+                    );
                 }
 
                 context.closePath();
@@ -438,11 +502,33 @@ class CurveInput extends Element {
         super.destroy();
     }
 
-    set value(value) {
+    set value(value: any) {
         // TODO: maybe we should check for equality
         // but since this value will almost always be set using
         // the picker it's not worth the effort
-        this._value = Array.isArray(value) ? deepCopy(value) : [deepCopy(value)];
+        const values = Array.isArray(value) ? deepCopy(value) : [deepCopy(value)];
+        const first = values[0];
+
+        if (first?.betweenCurves && first.keys) {
+            const count = Array.isArray(first.keys[0]) ? first.keys.length : 1;
+            const second = values[1];
+            const secondCount = second?.keys ? (Array.isArray(second.keys[0]) ? second.keys.length : 1) : 0;
+
+            if (secondCount !== count) {
+                values[1] =
+                    secondCount === 1 && count > 1 && !Array.isArray(second.keys[0])
+                        ? {
+                              ...second,
+                              keys: first.keys.map(() => deepCopy(second.keys))
+                          }
+                        : {
+                              type: second?.type ?? first.type,
+                              keys: deepCopy(first.keys)
+                          };
+            }
+        }
+
+        this._value = values;
 
         this.class.remove(CLASS_MULTIPLE_VALUES);
 
@@ -459,7 +545,7 @@ class CurveInput extends Element {
         return this._value;
     }
 
-    set values(values) {
+    set values(values: any[]) {
         // we do not support multiple values so just
         // add the multiple values class which essentially disables
         // the input

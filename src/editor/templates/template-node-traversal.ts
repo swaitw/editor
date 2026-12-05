@@ -1,8 +1,16 @@
+import { guid } from 'playcanvas';
+
+import { isSchemaDeepEqual } from './deep-equal-compare';
+
 editor.once('load', () => {
     const bothTypes = ['src', 'dst'];
 
     class MakeBasicConflict {
-        constructor(typeToNode) {
+        typeToNode: Record<string, unknown>;
+
+        result: Record<string, unknown>;
+
+        constructor(typeToNode: Record<string, unknown>) {
             this.typeToNode = typeToNode;
         }
 
@@ -15,16 +23,16 @@ editor.once('load', () => {
         }
 
         initialize() {
-            const guid = pc.guid.create();
+            const id = guid.create();
 
             this.result = {
-                conflict_id: guid,
+                conflict_id: id,
                 use_src: 0,
                 use_dst: 0
             };
         }
 
-        missingFlagForField(type) {
+        missingFlagForField(type: string): void {
             if (this.typeToNode[type] === undefined) {
                 const missingField = `missing_in_${type}`;
 
@@ -34,7 +42,13 @@ editor.once('load', () => {
     }
 
     class MakeNodeConflict {
-        constructor(data) {
+        data: Record<string, unknown>;
+
+        typeToNode: Record<string, unknown>;
+
+        conflict: Record<string, unknown>;
+
+        constructor(data: Record<string, unknown>) {
             this.data = data;
 
             this.typeToNode = this.data.typeToNode || this.data.typeToRoot;
@@ -60,7 +74,7 @@ editor.once('load', () => {
             this.conflict = new MakeBasicConflict(this.typeToNode).run();
         }
 
-        checkAndSetValueField(type) {
+        checkAndSetValueField(type: string): void {
             const node = this.typeToNode[type];
 
             if (node !== undefined) {
@@ -79,11 +93,17 @@ editor.once('load', () => {
      * 'makeRecursiveCalls' method, unless a conflict or deep equality of nodes has been found
      * here, in which case the traversal's 'addCurPathToKnown' methods is called.
      *
-     * @param {object} data - Traversal state data.
-     * @param {object} traversal - A NodeTraversal instance.
+     * @param data - Traversal state data.
+     * @param traversal - A NodeTraversal instance.
      */
     class DiffTemplateNode {
-        constructor(data, traversal) {
+        data: Record<string, unknown>;
+
+        traversal: NodeTraversal;
+
+        fullPath: string[];
+
+        constructor(data: Record<string, unknown>, traversal: NodeTraversal) {
             this.data = data;
 
             this.traversal = traversal;
@@ -94,19 +114,14 @@ editor.once('load', () => {
         handleNode() {
             if (editor.call('template:attrUtils', 'insideArrayAtMissingIndex', this.data)) {
                 this.reportDiff();
-
             } else if (this.areNodesEqual()) {
                 this.traversal.addCurPathToKnown();
-
             } else if (this.pathStop()) {
                 this.reportDiff();
-
             } else if (this.pathAttrs()) {
                 this.handleAttrs();
-
             } else if (this.areBothNodesMaps()) {
                 this.traversal.makeRecursiveCalls();
-
             } else {
                 this.reportDiff();
             }
@@ -115,10 +130,8 @@ editor.once('load', () => {
         handleAttrs() {
             if (editor.call('template:attrUtils', 'isJsonArrayNode', this.data)) {
                 this.traversal.callArrayRecursion();
-
             } else if (editor.call('template:attrUtils', 'isJsonMapNode', this.data)) {
                 this.traversal.makeRecursiveCalls();
-
             } else {
                 const h = editor.call('template:attrUtils', 'conflictFieldsForAttr', this.data);
 
@@ -127,8 +140,14 @@ editor.once('load', () => {
         }
 
         areNodesEqual() {
-            return editor.call(
-                'assets:isDeepEqual', this.data.node1, this.data.node2);
+            const schema = editor.api.globals.schema;
+            return isSchemaDeepEqual(
+                this.data.node1,
+                this.data.node2,
+                schema,
+                schema.getDocument('scene'),
+                this.fullPath
+            );
         }
 
         areBothNodesMaps() {
@@ -138,24 +157,14 @@ editor.once('load', () => {
         }
 
         pathStop() {
-            return editor.call(
-                'template:utils',
-                'isPathInSchema',
-                this.fullPath,
-                'stop_and_report_conflict'
-            );
+            return editor.call('template:utils', 'isPathInSchema', this.fullPath, 'stop_and_report_conflict');
         }
 
         pathAttrs() {
-            return editor.call(
-                'template:utils',
-                'isPathInSchema',
-                this.fullPath,
-                'merge_entity_script_attributes'
-            );
+            return editor.call('template:utils', 'isPathInSchema', this.fullPath, 'merge_entity_script_attributes');
         }
 
-        reportDiff(extraFields = {}) {
+        reportDiff(extraFields: Record<string, unknown> = {}): void {
             const h = new MakeNodeConflict(this.data).run();
 
             Object.assign(h, extraFields);
@@ -167,7 +176,11 @@ editor.once('load', () => {
     }
 
     class NodeTraversal {
-        constructor(data) {
+        data: Record<string, unknown>;
+
+        nodeHandler!: DiffTemplateNode;
+
+        constructor(data: Record<string, unknown>) {
             this.data = data;
         }
 
@@ -237,7 +250,7 @@ editor.once('load', () => {
             this.data.typeToNode = h;
         }
 
-        recursiveCallForKey(key) {
+        recursiveCallForKey(key: string): void {
             const h = Object.assign({}, this.data); // copy
 
             h.path = this.data.path.slice(0); // copy
@@ -247,18 +260,16 @@ editor.once('load', () => {
             new NodeTraversal(h).run();
         }
 
-        nodeFromRoot(type) {
+        nodeFromRoot(type: string): unknown {
             const root = this.data.typeToRoot[type];
 
-            return editor.call(
-                'template:utils', 'getNodeAtPath', root, this.data.path);
+            return editor.call('template:utils', 'getNodeAtPath', root, this.data.path);
         }
 
-        parentFromRoot(type) {
+        parentFromRoot(type: string): unknown {
             const root = this.data.typeToRoot[type];
 
-            return editor.call(
-                'template:utils', 'getParentAtPath', root, this.data.path);
+            return editor.call('template:utils', 'getParentAtPath', root, this.data.path);
         }
     }
 
@@ -275,9 +286,12 @@ editor.once('load', () => {
      * 'NodeTraversal' calls the 'handleNode' method of a handler instance, which in turn calls the
      * 'makeRecursiveCalls' or 'addCurPathToKnown' of 'NodeTraversal'.
      *
-     * @param {object} data - Traversal state data with fields: typeToRoot, conflicts, path, type1.
+     * @param data - Traversal state data with fields: typeToRoot, conflicts, path, type1.
      */
-    editor.method('assets:templateNodeTraversal', (data) => {
-        new NodeTraversal(data).run();
-    });
+    editor.method(
+        'assets:templateNodeTraversal',
+        (data: { typeToRoot: Record<string, unknown>; conflicts: unknown[]; path: string[]; type1: string }) => {
+            new NodeTraversal(data).run();
+        }
+    );
 });

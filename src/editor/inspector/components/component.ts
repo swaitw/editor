@@ -1,25 +1,56 @@
-import { LocalStorage } from '@playcanvas/editor-api';
-import { Panel, BooleanInput, LabelGroup, Button, Menu, BindingTwoWay, Container } from '@playcanvas/pcui';
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import { BindingTwoWay, BooleanInput, Button, Container, Label, LabelGroup, Menu, Panel } from '@playcanvas/pcui';
+import type { PanelArgs } from '@playcanvas/pcui';
 
-import { tooltip, tooltipRefItem } from '../../../common/tooltips.ts';
+import { tooltip, tooltipRefItem } from '@/common/tooltips';
+import { LocalStorage } from '@/editor-api';
+import type { EntityObserver, History } from '@/editor-api';
 
-/**
- * @import { TemplateOverrideInspector } from '../../templates/templates-override-inspector.js'
- */
+import type { TemplateOverrideInspector } from '../../templates/templates-override-inspector.js';
+import type { AttributesInspector } from '../attributes-inspector';
+
+type ComponentInspectorArgs = {
+    component?: string;
+    history: History;
+    templateOverridesInspector?: TemplateOverrideInspector;
+    assets: ObserverList;
+    entities: ObserverList;
+    projectSettings?: Observer;
+} & PanelArgs;
 
 const CLASS_ROOT = 'component-inspector';
-const CLASS_COMPONENT_ICON = 'component-icon-prefix';
+const CLASS_COMPONENT_ICON = 'component-icon';
 const CLASS_ENABLED = `${CLASS_ROOT}-enabled`;
 
 class ComponentInspector extends Panel {
-    /**
-     * @type {TemplateOverrideInspector}
-     */
-    _templateOverridesInspector;
+    _component: string;
 
-    constructor(args) {
+    _localStorage: LocalStorage;
+
+    _entities: EntityObserver[] | null = null;
+
+    _entityEvents: EventHandle[] = [];
+
+    _attributesInspector: AttributesInspector | null = null;
+
+    protected _history: History;
+
+    protected _templateOverridesInspector: TemplateOverrideInspector;
+
+    protected _tooltipGroup: Container;
+
+    private _fieldEnable: BooleanInput;
+
+    private _btnHelp: Button;
+
+    private _btnMenu: Button;
+
+    private _contextMenu: Menu;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.flex = true;
+        args.collapsible = true;
         super(args);
 
         this.class.add(CLASS_ROOT);
@@ -27,19 +58,13 @@ class ComponentInspector extends Panel {
 
         this._component = args.component;
 
-        // add common component icon class for header
-        this.header.class.add(CLASS_COMPONENT_ICON);
-        this.header.class.add(`type-${args.component}`);
+        // add component icon as a separate element (to the right of the collapse arrow)
+        const iconLabel = new Label({
+            class: [CLASS_COMPONENT_ICON, `type-${args.component}`]
+        });
+        this.header.prepend(iconLabel);
 
-        let title = args.component.toUpperCase();
-        if (args.component === 'animation' ||
-            args.component === 'model') {
-            title += ' (LEGACY)';
-        }
-        if (args.component === 'audiosource') {
-            title += editor.projectEngineV2 ? ' (REMOVED)' : ' (LEGACY)';
-        }
-        this.headerText = title;
+        this.headerText = args.component.toUpperCase();
 
         this._history = args.history;
 
@@ -56,9 +81,11 @@ class ComponentInspector extends Panel {
         // reference
         const ref = editor.call('attributes:reference:get', `${args.component}:component`);
         if (ref) {
-            this._tooltipGroup.append(tooltipRefItem({
-                reference: ref
-            }));
+            this._tooltipGroup.append(
+                tooltipRefItem({
+                    reference: ref
+                })
+            );
         }
 
         this._fieldEnable = new BooleanInput({
@@ -79,49 +106,76 @@ class ComponentInspector extends Panel {
             enableGroup.text = value ? 'ON' : 'OFF';
         });
 
-        // add cog button
-        this._btnCog = new Button({
-            icon: 'E134'
+        // add help button
+        this._btnHelp = new Button({
+            icon: 'E138',
+            class: 'component-header-btn'
         });
-        this._btnCog.style.fontSize = '16px';
-        this.header.append(this._btnCog);
+        this._btnHelp.on('click', () => {
+            const slug = this._component === 'audiosource' ? 'sound' : this._component;
+            window.open(
+                `https://developer.playcanvas.com/user-manual/editor/scenes/components/${slug}/`,
+                '_blank',
+                'noopener,noreferrer'
+            );
+        });
+        this.header.append(this._btnHelp);
+
+        // add context menu button
+        this._btnMenu = new Button({
+            icon: 'E235',
+            class: 'component-header-btn'
+        });
+        this.header.append(this._btnMenu);
 
         this._localStorage = new LocalStorage();
-        this._contextMenu = this._createContextMenu(this._btnCog);
+        this._contextMenu = this._createContextMenu(this._btnMenu);
 
         this._templateOverridesInspector = args.templateOverridesInspector;
         if (this._templateOverridesInspector) {
-            this._templateOverridesInspector.registerElementForPath(`components.${this._component}`, this, this._tooltipGroup);
-            this._templateOverridesInspector.registerElementForPath(`components.${this._component}.enabled`, enableGroup);
+            this._templateOverridesInspector.registerElementForPath(
+                `components.${this._component}`,
+                this,
+                this._tooltipGroup
+            );
+            this._templateOverridesInspector.registerElementForPath(
+                `components.${this._component}.enabled`,
+                enableGroup
+            );
         }
-
-        this._entities = null;
-        this._entityEvents = [];
     }
 
-    _createContextMenu(target) {
-        const menu = new Menu({
-            items: [{
-                text: 'Copy',
+    _getContextMenuItems() {
+        return [
+            {
+                text: 'Copy Component',
                 icon: 'E351',
                 onSelect: this._onClickCopy.bind(this),
                 onIsEnabled: () => {
-                    return (this._entities && this._entities.length === 1);
+                    return this._entities && this._entities.length === 1;
                 }
-            }, {
-                text: 'Paste',
+            },
+            {
+                text: 'Paste Component',
                 icon: 'E348',
                 onSelect: this._onClickPaste.bind(this),
                 onIsEnabled: () => {
-                    return this._localStorage.has('copy-component') &&
-                            this._localStorage.get('copy-component-name') === this._component;
+                    return (
+                        this._localStorage.has('copy-component') &&
+                        this._localStorage.get('copy-component-name') === this._component
+                    );
                 }
-            }, {
-                text: 'Delete',
+            },
+            {
+                text: 'Remove Component',
                 icon: 'E124',
                 onSelect: this._onClickDelete.bind(this)
-            }]
-        });
+            }
+        ];
+    }
+
+    _createContextMenu(target: Button) {
+        const menu = new Menu({ items: this._getContextMenuItems() });
 
         editor.call('layout.root').append(menu);
 
@@ -164,7 +218,8 @@ class ComponentInspector extends Panel {
 
         const undo = () => {
             for (let i = 0; i < entities.length; i++) {
-                const entity = entities[i].latest();
+                const entityObserver = entities[i];
+                const entity = entityObserver.latest();
                 if (!entity) {
                     return;
                 }
@@ -182,7 +237,8 @@ class ComponentInspector extends Panel {
             oldValues = {};
 
             for (let i = 0; i < entities.length; i++) {
-                const entity = entities[i].latest();
+                const entityObserver = entities[i];
+                const entity = entityObserver.latest();
                 if (!entity) {
                     return;
                 }
@@ -208,18 +264,24 @@ class ComponentInspector extends Panel {
         }
     }
 
-    link(entities) {
+    _field(name: string) {
+        return this._attributesInspector!.getField(`components.${this._component}.${name}`);
+    }
+
+    link(entities: EntityObserver[]) {
         this.unlink();
         this._entities = entities;
 
         const path = `components.${this._component}.enabled`;
         this._fieldEnable.link(entities, path);
+        this._attributesInspector?.link(entities);
     }
 
     unlink() {
         this._fieldEnable.unlink();
+        this._attributesInspector?.unlink();
 
-        this._entityEvents.forEach(e => e.unbind());
+        this._entityEvents.forEach((e) => e.unbind());
         this._entityEvents.length = 0;
         this._entities = null;
     }
@@ -240,4 +302,4 @@ class ComponentInspector extends Panel {
     }
 }
 
-export { ComponentInspector };
+export { ComponentInspector, type ComponentInspectorArgs };

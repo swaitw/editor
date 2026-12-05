@@ -1,39 +1,45 @@
+import type { EventHandle, Observer } from '@playcanvas/observer';
 import { Container } from '@playcanvas/pcui';
+import type { TextInput } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
-import { BatchGroupsSettingsPanelItem } from './batchgroups-item.ts';
+import type { Attribute } from '../attribute.type.d';
+
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+import { BatchGroupsSettingsPanelItem } from './batchgroups-item';
 
 const CLASS_ROOT = 'batchgroups-settings-panel';
 const CLASS_ITEM = `${CLASS_ROOT}-item`;
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+// components that can belong to a batch group
+const BATCH_GROUP_COMPONENTS = ['model', 'render', 'element', 'sprite'];
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: '',
-    alias: 'addGroupButton',
-    type: 'button',
-    args: {
-        text: 'ADD GROUP',
-        icon: 'E120'
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: '',
+        alias: 'addGroupButton',
+        type: 'button',
+        args: {
+            text: 'ADD GROUP',
+            icon: 'E120'
+        }
     }
-}];
+];
 
 class BatchGroupsSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _items: BatchGroupsSettingsPanelItem[] = [];
+
+    _evts: EventHandle[] = [];
+
+    _itemsContainer: Container;
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'BATCH GROUPS';
         args.attributes = ATTRIBUTES;
         args._tooltipReference = 'settings:batchGroups';
 
         super(args);
-
-        this._items = [];
-        this._evts = [];
 
         this._itemsContainer = new Container();
         this.prepend(this._itemsContainer);
@@ -74,11 +80,13 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
         });
     }
 
-    removeItem(groupId) {
+    removeItem(groupId: string) {
         let projectSettings = this._projectSettings;
         const oldValue = projectSettings.get(`batchGroups.${groupId}`);
-        const affectedModels = [];
-        const affectedElements = [];
+
+        // entities store the id as a number, the settings key is its string
+        const id = parseInt(groupId, 10);
+        const affected: [Observer, string][] = [];
 
         const redo = () => {
             projectSettings = projectSettings.latest();
@@ -87,24 +95,20 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
             projectSettings.unset(`batchGroups.${groupId}`);
             projectSettings.history.enabled = settingsHistory;
 
-            const entities = this._entities;
+            // the panel's entities list is a snapshot from load, so read the current one
+            const entities = editor.call('entities:list');
             for (let i = 0, len = entities.length; i < len; i++) {
                 const entity = entities[i];
 
-                if (entity.get('components.model.batchGroupId') === groupId) {
-                    const history = entity.history.enabled;
-                    entity.history.enabled = false;
-                    affectedModels.push(entity);
-                    entity.set('components.model.batchGroupId', null);
-                    entity.history.enabled = history;
-                }
-
-                if (entity.get('components.element.batchGroupId') === groupId) {
-                    const history = entity.history.enabled;
-                    entity.history.enabled = false;
-                    affectedElements.push(entity);
-                    entity.set('components.element.batchGroupId', null);
-                    entity.history.enabled = history;
+                for (const component of BATCH_GROUP_COMPONENTS) {
+                    const path = `components.${component}.batchGroupId`;
+                    if (entity.get(path) === id) {
+                        const history = entity.history.enabled;
+                        entity.history.enabled = false;
+                        affected.push([entity, path]);
+                        entity.set(path, null);
+                        entity.history.enabled = history;
+                    }
                 }
             }
         };
@@ -116,38 +120,26 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
             projectSettings.set(`batchGroups.${groupId}`, oldValue);
             projectSettings.history.enabled = settingsHistory;
 
-            for (let i = 0, len = affectedModels.length; i < len; i++) {
-                const entity = affectedModels[i].latest();
+            for (const [observer, path] of affected) {
+                const entity = observer.latest();
                 if (!entity) {
                     continue;
                 }
 
                 const history = entity.history.enabled;
                 entity.history.enabled = false;
-                entity.set('components.model.batchGroupId', groupId);
+                entity.set(path, id);
                 entity.history.enabled = history;
             }
-            affectedModels.length = 0;
-
-            for (let i = 0, len = affectedElements.length; i < len; i++) {
-                const entity = affectedElements[i].latest();
-                if (!entity) {
-                    continue;
-                }
-
-                const history = entity.history.enabled;
-                entity.history.enabled = false;
-                entity.set('components.element.batchGroupId', groupId);
-                entity.history.enabled = history;
-            }
-            affectedElements.length = 0;
+            affected.length = 0;
         };
 
         if (this._args.history) {
             this._args.history.add({
                 name: `remove projectSettings.batchGroups.${groupId}`,
                 undo,
-                redo
+                redo,
+                combine: false
             });
         }
 
@@ -155,7 +147,7 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
     }
 
     _removeItems() {
-        this._items.forEach(item => this._itemsContainer.remove(item));
+        this._items.forEach((item) => this._itemsContainer.remove(item));
         this._items = [];
     }
 
@@ -173,8 +165,7 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
         this._items = keepItems;
 
         Object.keys(batchGroups).forEach((batchGroupId) => {
-
-            let item = this._items.find(item => item.id === batchGroupId);
+            let item = this._items.find((item) => item.id === batchGroupId);
             if (!item) {
                 // load new batch groups into this panel
                 item = new BatchGroupsSettingsPanelItem({
@@ -187,7 +178,7 @@ class BatchGroupsSettingsPanel extends BaseSettingsPanel {
                 if (!initialLoad) {
                     item.collapsed = false;
                     this.collapsed = false;
-                    item._attributesInspector.getField(`batchGroups.${batchGroupId}.name`).focus();
+                    (item._attributesInspector.getField(`batchGroups.${batchGroupId}.name`) as TextInput).focus();
                 }
                 item.id = batchGroupId;
                 this._items.push(item);

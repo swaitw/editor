@@ -1,6 +1,6 @@
 // calculate, how many string `a`
 // requires edits, to become string `b`
-export const searchStringEditDistance = function (a, b) {
+export const searchStringEditDistance = function (a: string, b: string) {
     // Levenshtein distance
     // https://en.wikibooks.org/wiki/Algorithm_Implementation/Strings/Levenshtein_distance#JavaScript
     if (a.length === 0) {
@@ -37,16 +37,15 @@ export const searchStringEditDistance = function (a, b) {
     return matrix[b.length][a.length];
 };
 
-
 // calculate, how many characters string `b`
 // contains of a string `a`
-export const searchCharsContains = function (a, b) {
+export const searchCharsContains = function (a: string, b: string) {
     if (a === b) {
         return a.length;
     }
 
     let contains = 0;
-    const ind = { };
+    const ind = {};
     let i;
 
     for (i = 0; i < b.length; i++) {
@@ -62,9 +61,8 @@ export const searchCharsContains = function (a, b) {
     return contains;
 };
 
-
 // tokenize string into array of tokens
-export const searchStringTokenize = function (name) {
+export const searchStringTokenize = function (name: string) {
     const tokens = [];
 
     // camelCase
@@ -87,39 +85,48 @@ export const searchStringTokenize = function (name) {
     return tokens;
 };
 
-export const getMap = function (items, key) {
+export const getMap = function (items: unknown[], key: string) {
     switch (key) {
         case 'Name':
             return items;
 
         case 'Component Type': {
             const componentItems = [];
-            items.forEach((item) => {
-                item[1].entity._data.components._keys.forEach(component => componentItems.push([component.toLowerCase(), item[1]]));
+            items.forEach((item: [string, unknown]) => {
+                (
+                    item[1] as { entity: { _data: { components: { _keys: string[] } } } }
+                ).entity._data.components._keys.forEach((component: string) =>
+                    componentItems.push([component.toLowerCase(), item[1]])
+                );
             });
             return componentItems;
         }
         case 'Script Name': {
             const scriptItems = [];
-            items.forEach((item) => {
-                if (item[1].entity._data.components._data.script) {
-                    item[1].entity._data.components._data.script._data.order.forEach(script => scriptItems.push([script.toLowerCase(), item[1]]));
+            items.forEach((item: [string, unknown]) => {
+                const entry = item[1] as any;
+                const entityData = entry?.entity?._data;
+                if (entityData?.components?._data?.script) {
+                    entityData.components._data.script._data.order.forEach((script: string) =>
+                        scriptItems.push([script.toLowerCase(), item[1]])
+                    );
                 }
             });
             return scriptItems;
         }
         case 'Tags': {
             const tagItems = [];
-            items.forEach((item) => {
-                item[1].entity._data.tags.forEach(tag => tagItems.push([tag.toLowerCase(), item[1]]));
+            items.forEach((item: [string, unknown]) => {
+                (item[1] as { entity: { _data: { tags: string[] } } }).entity._data.tags.forEach((tag: string) =>
+                    tagItems.push([tag.toLowerCase(), item[1]])
+                );
             });
             return tagItems;
         }
     }
 };
 
-const _searchExact = function (items, search) {
-
+const _searchExact = function (items: { name: string }[], search: string) {
     const results = [];
 
     for (let i = 0; i < items.length; i++) {
@@ -132,12 +139,15 @@ const _searchExact = function (items, search) {
     return results;
 };
 
-const _searchItems = function (items, search, args) {
+const _searchItems = function (
+    items: { name: string; subFull: number; edits: number; sub: number; tokens: string[] }[],
+    search: string,
+    args: { containsCharsTolerance?: number; editsDistanceTolerance?: number }
+) {
     const results = [];
 
     for (let i = 0; i < items.length; i++) {
         const item = items[i];
-
         // direct hit
         if (item.subFull !== Infinity) {
             results.push(item);
@@ -192,7 +202,7 @@ const _searchItems = function (items, search, args) {
                 continue;
             } else if (subCandidate === Infinity && edits < editsCandidate) {
                 // new edits candidate, not a substring of a token
-                if ((edits / Math.max(search.length, item.tokens[t].length)) <= args.editsDistanceTolerance) {
+                if (edits / Math.max(search.length, item.tokens[t].length) <= args.editsDistanceTolerance) {
                     // check if edits tolerance is satisfied
                     editsCandidate = edits;
                 }
@@ -213,19 +223,17 @@ const _searchItems = function (items, search, args) {
     return results;
 };
 
-// perform search through items
-// items is an array with arrays of two values
-// where first value is a string to be searched by
-// and second value is an object to be found
-//
-// [
-//     [ 'camera', {object} ],
-//     [ 'New Entity', {object} ],
-//     [ 'Sun', {object} ]
-// ]
-//
-
-export const searchItems = function (items, search, args) {
+/**
+ * Search for items in a list.
+ *
+ * @param items - array of [string, any] tuples
+ * @param items[0] - string to search by
+ * @param items[1] - object to be found
+ * @param search - search string
+ * @param args - search arguments
+ * @returns array of matched items
+ */
+export const searchItems = function (items: [string, any][], search: string, args: any) {
     let i;
 
     search = (search || '').toLowerCase().trim();
@@ -239,7 +247,7 @@ export const searchItems = function (items, search, args) {
         return [];
     }
 
-    args = args || { };
+    args = args || {};
     args.containsCharsTolerance = args.containsCharsTolerance || 0.5;
     args.editsDistanceTolerance = args.editsDistanceTolerance || 0.5;
 
@@ -253,7 +261,7 @@ export const searchItems = function (items, search, args) {
             item: items[i][1],
             tokens: args.fuzzy ? searchStringTokenize(items[i][0]) : [],
             edits: Infinity,
-            subFull: (subInd !== -1) ? subInd : Infinity,
+            subFull: subInd !== -1 ? subInd : Infinity,
             sub: Infinity
         });
     }
@@ -283,7 +291,7 @@ export const searchItems = function (items, search, args) {
     }
 
     // limit number of results
-    if (args.hasOwnProperty('limitResults') && records.length > args.limitResults) {
+    if (Object.prototype.hasOwnProperty.call(args, 'limitResults') && records.length > args.limitResults) {
         records = records.slice(0, args.limitResults);
     }
 

@@ -1,7 +1,10 @@
 import { Button, Container, Divider, Label, Panel, Progress, TextInput } from '@playcanvas/pcui';
 
-import { tooltip, tooltipSimpleItem } from '../../common/tooltips.ts';
-import { countToHuman, frameLimiter } from '../../common/utils.ts';
+import { tooltip, tooltipSimpleItem } from '@/common/tooltips';
+import { countToHuman, frameLimiter } from '@/common/utils';
+import { config } from '@/editor/config';
+
+const LOCALSTORAGE_KEY = 'playcanvas-editor-latest-release-notes';
 
 const INITIAL_ITEM_COUNT = 1000;
 
@@ -9,13 +12,13 @@ const createDivider = () => {
     const divider = new Divider({
         class: 'divider'
     });
-    divider.on('click', (e) => {
+    divider.on('click', (e: MouseEvent) => {
         e.stopPropagation();
     });
     return divider;
 };
 
-const createTooltip = (target, text) => {
+const createTooltip = (target: HTMLElement, text: string) => {
     tooltip().attach({
         container: tooltipSimpleItem({
             text
@@ -25,11 +28,8 @@ const createTooltip = (target, text) => {
     });
 };
 
-const createCounters = (consolePanel) => {
-    /**
-     * @type {Record<string, { tooltip: string, el: Label }>}
-     */
-    const counters = {
+const createCounters = (consolePanel: { collapsed: boolean }) => {
+    const counters: Record<string, { tooltip: string; el: Label }> = {
         info: {
             tooltip: 'Toggle info console messages'
         },
@@ -50,7 +50,7 @@ const createCounters = (consolePanel) => {
         });
 
         // label
-        label.on('click', (e) => {
+        label.on('click', (_e: MouseEvent) => {
             if (consolePanel.collapsed) {
                 consolePanel.collapsed = false;
                 return;
@@ -106,7 +106,7 @@ const createActiveJobs = () => {
 
     // status job
     editor.method('status:job', (id, value) => {
-        if (jobs.hasOwnProperty(id) && value === undefined) {
+        if (Object.prototype.hasOwnProperty.call(jobs, id) && value === undefined) {
             delete jobs[id];
         } else {
             jobs[id] = value;
@@ -119,7 +119,7 @@ const createActiveJobs = () => {
         editor.call('status:job', id, 1);
     });
 
-    editor.api.globals.jobs.on('finish', (id) => {
+    editor.api.globals.jobs.on('finish', (id: string) => {
         editor.call('status:job', id);
     });
 
@@ -157,18 +157,17 @@ const createAssetAuditor = (consolePanel) => {
 const createStatus = () => {
     const status = new Label({
         allowTextSelection: true,
-        class: 'status',
-        unsafe: true
+        class: 'status'
     });
 
     // status text
-    editor.method('status:text', (text) => {
+    editor.method('status:text', (text: string) => {
         status.text = text;
         status.class.remove('error');
     });
 
     // status error
-    editor.method('status:error', (text) => {
+    editor.method('status:error', (text: string) => {
         status.text = text;
         status.class.add('error');
         console.error(text);
@@ -181,6 +180,34 @@ const createStatus = () => {
     });
 
     return status;
+};
+
+const createVersion = () => {
+    const btnVersion = new Button({
+        text: `v${config.version}`,
+        class: 'version',
+        icon: 'E259'
+    });
+
+    const latestVersionSeen = localStorage.getItem(LOCALSTORAGE_KEY);
+    if (latestVersionSeen !== config.version) {
+        btnVersion.class.add('updated');
+    }
+
+    btnVersion.on('click', () => {
+        btnVersion.class.remove('updated');
+        localStorage.setItem(LOCALSTORAGE_KEY, config.version);
+        window.open('https://github.com/playcanvas/editor/releases');
+    });
+
+    tooltip().attach({
+        container: tooltipSimpleItem({ text: 'View release notes' }),
+        target: btnVersion,
+        align: 'bottom',
+        arrowAlign: 'end'
+    });
+
+    return btnVersion;
 };
 
 const createHeader = () => {
@@ -248,7 +275,6 @@ export const createConsolePanel = () => {
         resizable: 'top',
         flex: true,
         flexDirection: 'column',
-        scrollable: false,
         collapsible: true,
         collapsed: editor.call('localStorage:get', 'editor:layout:console:collapse') ?? true
     });
@@ -282,15 +308,9 @@ export const createConsolePanel = () => {
 
     const logTypes = ['info', 'warn', 'error'];
 
-    /**
-     * @type {{ el: Container, textEl: Label, counterEl: Label, timeEl: Label }[]}
-     */
-    const consoleItems = [];
+    const consoleItems: { el: Container; textEl: Label; counterEl: Label; timeEl: Label }[] = [];
 
-    /**
-     * @type {{ ts: number, mask: number, msg: string, onclick: () => void }[]}
-     */
-    const consoleLogs = [];
+    const consoleLogs: { ts: number; mask: number; msg: string; onclick: () => void }[] = [];
 
     let consoleFilter = '';
     let consoleTypeFlag = 0b111;
@@ -310,6 +330,10 @@ export const createConsolePanel = () => {
     // status
     statusBar.append(createStatus());
 
+    // version
+    statusBar.append(createDivider());
+    statusBar.append(createVersion());
+
     // header
     consolePanel.append(createHeader());
 
@@ -320,7 +344,7 @@ export const createConsolePanel = () => {
     });
     consolePanel.append(consoleBody);
 
-    const updateCounterIcons = (counts) => {
+    const updateCounterIcons = (counts: Record<string, number>) => {
         for (const key in counters) {
             const el = counters[key].el;
             const val = counts[key];
@@ -372,7 +396,7 @@ export const createConsolePanel = () => {
             timeEl
         };
     };
-    const setItemType = (el, type) => {
+    const setItemType = (el: Container, type: string) => {
         if (el.class.contains(type)) {
             return;
         }
@@ -417,7 +441,7 @@ export const createConsolePanel = () => {
         class: 'console-show'
     });
     consoleBody.append(showLabel);
-    const setShowLabel = (showing, total) => {
+    const setShowLabel = (showing: number, total: number) => {
         showLabel.text = `Showing ${showing} of ${total} messages`;
     };
     setShowLabel(0, 0);
@@ -538,11 +562,13 @@ export const createConsolePanel = () => {
         refresh();
     });
     editor.method('layout:console:copy', () => {
-        const copy = consoleLogs.map(({ ts, mask, msg }) => {
-            const type = logTypes[Math.log2(mask)];
-            const time = new Date(ts).toLocaleString().replace(', ', '|');
-            return `[${time}] [${type[0]}] ${msg}`;
-        }).join('\n');
+        const copy = consoleLogs
+            .map(({ ts, mask, msg }) => {
+                const type = logTypes[Math.log2(mask)];
+                const time = new Date(ts).toLocaleString().replace(', ', '|');
+                return `[${time}] [${type[0]}] ${msg}`;
+            })
+            .join('\n');
         navigator.clipboard.writeText(copy);
         editor.call('status:text', 'Console copied to clipboard');
     });
@@ -551,9 +577,13 @@ export const createConsolePanel = () => {
     });
 
     // error
-    window.addEventListener('error', (evt) => {
-        editor.call('status:error', evt.message);
-    }, false);
+    window.addEventListener(
+        'error',
+        (evt: ErrorEvent) => {
+            editor.call('status:error', evt.message);
+        },
+        false
+    );
 
     return consolePanel;
 };

@@ -1,17 +1,16 @@
-import { BaseSettingsPanel } from './base.ts';
-import { LayersSettingsPanelRenderOrderList } from './layers-render-order-list.ts';
+import type { EventHandle } from '@playcanvas/observer';
+import type { Element as PcuiElement, SelectInput } from '@playcanvas/pcui';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+import { LayersSettingsPanelRenderOrderList } from './layers-render-order-list';
 
 const CLASS_ROOT = 'layers-settings-panel';
 const CLASS_RENDER_ORDER_PANEL = `${CLASS_ROOT}-render-order-panel`;
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'projectSettings',
         alias: 'addSubLayerButton',
@@ -36,7 +35,15 @@ const ATTRIBUTES = [
 ];
 
 class LayersSettingsPanelRenderOrderPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _renderOrderList: LayersSettingsPanelRenderOrderList;
+
+    _addSubLayerButton: PcuiElement;
+
+    _addSubLayerSelect: SelectInput;
+
+    _layerUpdateEvts: EventHandle[] = [];
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.attributes = ATTRIBUTES;
         args.headerText = 'RENDER ORDER';
@@ -44,19 +51,13 @@ class LayersSettingsPanelRenderOrderPanel extends BaseSettingsPanel {
 
         super(args);
 
-        this._args = args;
-        this._settings = args.settings;
-        this._projectSettings = args.projectSettings;
-        this._userSettings = args.userSettings;
-        this._sceneSettings = args.sceneSettings;
-
         this.class.add(CLASS_RENDER_ORDER_PANEL);
 
         this._renderOrderList = new LayersSettingsPanelRenderOrderList(args);
         this.append(this._renderOrderList);
 
         this._addSubLayerButton = this._attributesInspector.getField('addSubLayerButton');
-        this._addSubLayerSelect = this._attributesInspector.getField('addSubLayerSelect');
+        this._addSubLayerSelect = this._attributesInspector.getField('addSubLayerSelect') as SelectInput;
 
         this._addSubLayerSelect.hidden = true;
 
@@ -104,9 +105,11 @@ class LayersSettingsPanelRenderOrderPanel extends BaseSettingsPanel {
         this._layerUpdateEvts = [];
         const events = ['*:set', '*:unset', 'layerOrder:remove', 'layerOrder:insert', 'layerOrder:move'];
         events.forEach((evt) => {
-            this._layerUpdateEvts.push(this._projectSettings.on(evt, () => {
-                this._updateAddSublayerOptions();
-            }));
+            this._layerUpdateEvts.push(
+                this._projectSettings.on(evt, () => {
+                    this._updateAddSublayerOptions();
+                })
+            );
         });
         this.collapsed = false;
     }
@@ -119,29 +122,32 @@ class LayersSettingsPanelRenderOrderPanel extends BaseSettingsPanel {
         }
 
         const options = Object.keys(layers)
-        .map((layerKey) => {
-            return [{
-                v: `${layerKey}.transparent`,
-                t: `${layers[layerKey].name} Transparent`,
-                layerKey,
-                transparent: true
-            }, {
-                v: `${layerKey}.opaque`,
-                t: `${layers[layerKey].name} Opaque`,
-                layerKey,
-                transparent: false
-            }];
-        })
-        .filter((layer) => {
-            return layer[0].layerKey >= 1000;
-        })
-        .flat()
-        .filter((layer) => {
-            const layerIsInLayerOrder = projectSettings.get('layerOrder').find((option) => {
-                return option.layer === parseInt(layer.layerKey, 10) && option.transparent === layer.transparent;
+            .map((layerKey) => {
+                return [
+                    {
+                        v: `${layerKey}.transparent`,
+                        t: `${layers[layerKey].name} Transparent`,
+                        layerKey,
+                        transparent: true
+                    },
+                    {
+                        v: `${layerKey}.opaque`,
+                        t: `${layers[layerKey].name} Opaque`,
+                        layerKey,
+                        transparent: false
+                    }
+                ];
+            })
+            .filter((layer) => {
+                return layer[0].layerKey >= 1000;
+            })
+            .flat()
+            .filter((layer) => {
+                const layerIsInLayerOrder = projectSettings.get('layerOrder').find((option) => {
+                    return option.layer === parseInt(layer.layerKey, 10) && option.transparent === layer.transparent;
+                });
+                return !layerIsInLayerOrder;
             });
-            return !layerIsInLayerOrder;
-        });
         this._addSubLayerSelect.options = options;
     }
 }

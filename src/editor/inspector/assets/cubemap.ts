@@ -1,40 +1,44 @@
+import type { EventHandle, Observer } from '@playcanvas/observer';
 import { Panel, Container, Label, BooleanInput, Button } from '@playcanvas/pcui';
 
-import { CubemapFace } from './cubemap-face.ts';
-import { CLASS_ERROR } from '../../../common/pcui/constants.ts';
-import { tooltip, tooltipRefItem } from '../../../common/tooltips.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
+import { tooltip, tooltipRefItem } from '@/common/tooltips';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
+
+import { CubemapFace } from './cubemap-face';
 
 const CLASS_ROOT = 'pcui-cubemap-asset-inspector';
 const CLASS_FACES_CONTAINER = `${CLASS_ROOT}-faces-container`;
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Filtering',
-    alias: 'filtering',
-    type: 'select',
-    reference: 'asset:texture:filtering',
-    args: {
-        type: 'string',
-        options: [{
-            v: 'nearest', t: 'Point'
-        }, {
-            v: 'linear', t: 'Linear'
-        }]
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Filtering',
+        alias: 'filtering',
+        type: 'select',
+        reference: 'asset:texture:filtering',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'nearest',
+                    t: 'Point'
+                },
+                {
+                    v: 'linear',
+                    t: 'Linear'
+                }
+            ]
+        }
+    },
+    {
+        label: 'Anisotropy',
+        path: 'data.anisotropy',
+        type: 'number',
+        reference: 'asset:cubemap:anisotropy'
     }
-},
-{
-    label: 'Anisotropy',
-    path: 'data.anisotropy',
-    type: 'number',
-    reference: 'asset:cubemap:anisotropy'
-}];
+];
 
 const FACES = {
     0: 'Right',
@@ -46,11 +50,11 @@ const FACES = {
 };
 
 const FILTERS = {
-    'nearest': {
+    nearest: {
         minFilter: 2,
         magFilter: 0
     },
-    'linear': {
+    linear: {
         minFilter: 5,
         magFilter: 1
     }
@@ -63,13 +67,15 @@ const DOM = (parent, args) => [
                 headerText: 'CUBEMAP'
             })
         },
-        children: [{
-            cubemapAttributesInspector: new AttributesInspector({
-                assets: args.assets,
-                history: args.history,
-                attributes: ATTRIBUTES
-            })
-        }]
+        children: [
+            {
+                cubemapAttributesInspector: new AttributesInspector({
+                    assets: args.assets,
+                    history: args.history,
+                    attributes: ATTRIBUTES
+                })
+            }
+        ]
     },
     {
         facesPanel: new Panel({
@@ -80,51 +86,92 @@ const DOM = (parent, args) => [
         root: {
             prefilteringContainer: new Container()
         },
-        children: [{
-            root: {
-                prefilteringPanel: new Panel({ headerText: 'PREFILTERING', flex: true })
-            },
-            children: [{
+        children: [
+            {
                 root: {
-                    prefilterGenerateCubemapContainer: new Container({
+                    prefilteringPanel: new Panel({ headerText: 'PREFILTERING', flex: true })
+                },
+                children: [
+                    {
+                        root: {
+                            prefilterGenerateCubemapContainer: new Container({
+                                flex: true,
+                                flexDirection: 'row'
+                            })
+                        },
+                        children: [
+                            {
+                                prefilterGenerateCubemapLabel: new Label({
+                                    text: 'Generate legacy cubemap'
+                                })
+                            },
+                            {
+                                prefilterGenerateCubemap: new BooleanInput({
+                                    flexShrink: 0,
+                                    flexGrow: 0
+                                })
+                            }
+                        ]
+                    },
+                    {
+                        prefilterButton: new Button({ text: 'PREFILTER CUBEMAP' })
+                    },
+                    {
+                        deletePrefilterButton: new Button({ text: 'DELETE PREFILTERED DATA' })
+                    }
+                ]
+            },
+            {
+                root: {
+                    errorContainer: new Container({
                         flex: true,
-                        flexDirection: 'row'
+                        alignItems: 'center'
                     })
                 },
-                children: [{
-                    prefilterGenerateCubemapLabel: new Label({
-                        text: 'Generate legacy cubemap'
-                    })
-                }, {
-                    prefilterGenerateCubemap: new BooleanInput({
-                        flexShrink: 0,
-                        flexGrow: 0
-                    })
-                }]
-            }, {
-                prefilterButton: new Button({ text: 'PREFILTER CUBEMAP' })
-            }, {
-                deletePrefilterButton: new Button({ text: 'DELETE PREFILTERED DATA' })
-            }]
-        },
-        {
-            root: {
-                errorContainer: new Container({
-                    flex: true,
-                    alignItems: 'center'
-                })
-            },
-            children: [{
-                errorLabel: new Label({
-                    class: CLASS_ERROR
-                })
-            }]
-        }]
+                children: [
+                    {
+                        errorLabel: new Label({
+                            class: CLASS_ERROR
+                        })
+                    }
+                ]
+            }
+        ]
     }
 ];
 
 class CubemapAssetInspector extends Container {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _assets: Observer[] | null;
+
+    _assetEvents: EventHandle[];
+
+    _faces: CubemapFace[];
+
+    _facesPanel: Panel;
+
+    _cubemapPanel: Panel;
+
+    _cubemapAttributesInspector: AttributesInspector;
+
+    _prefilterGenerateCubemapLabel: Label;
+
+    _prefilterGenerateCubemap: BooleanInput;
+
+    _prefilterButton: Button;
+
+    _deletePrefilterButton: Button;
+
+    _errorLabel: Label;
+
+    _prefilteringPanel: Panel;
+
+    _prefilterGenerateCubemapContainer: Container;
+
+    _prefilteringContainer: Container;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
 
         super(args);
@@ -226,7 +273,7 @@ class CubemapAssetInspector extends Container {
         return false;
     }
 
-    _updateFilteringForAssets(filterValue) {
+    _updateFilteringForAssets(filterValue: string) {
         const currFilterValues = this._assets.map((asset) => {
             return {
                 minFilter: asset.get('data.minFilter'),
@@ -240,7 +287,7 @@ class CubemapAssetInspector extends Container {
             asset.history.enabled = true;
             return asset;
         });
-        this._args.history.add({
+        (this._args.history as any).add({
             name: 'assets.filtering',
             undo: () => {
                 assets.forEach((asset, i) => {
@@ -269,7 +316,7 @@ class CubemapAssetInspector extends Container {
         });
     }
 
-    _onFilteringSelectChange(filterValue) {
+    _onFilteringSelectChange(filterValue: string) {
         if (['nearest', 'linear'].includes(filterValue)) {
             let hasDiveredFromAssets = false;
             this._assets.forEach((asset) => {
@@ -318,7 +365,7 @@ class CubemapAssetInspector extends Container {
         this._prefilteringContainer.hidden = this._assets.length > 1;
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._assets = assets;
         this._cubemapAttributesInspector.link(assets);
@@ -327,11 +374,17 @@ class CubemapAssetInspector extends Container {
         });
 
         // Events
-        this._assetEvents.push(this._cubemapAttributesInspector.getField('filtering').on('change', this._onFilteringSelectChange.bind(this)));
+        this._assetEvents.push(
+            this._cubemapAttributesInspector
+                .getField('filtering')
+                .on('change', this._onFilteringSelectChange.bind(this))
+        );
         assets.forEach((asset) => {
-            this._assetEvents.push(asset.on('*:set', () => {
-                this._updateLayout();
-            }));
+            this._assetEvents.push(
+                asset.on('*:set', () => {
+                    this._updateLayout();
+                })
+            );
         });
         this._assetEvents.push(this._prefilterButton.on('click', this._onClickPrefilterButton.bind(this)));
         this._assetEvents.push(this._deletePrefilterButton.on('click', this._onClickDeletePrefilterButton.bind(this)));
@@ -348,7 +401,7 @@ class CubemapAssetInspector extends Container {
         this._faces.forEach((face) => {
             face.unlink();
         });
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents = [];
     }
 }

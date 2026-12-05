@@ -1,12 +1,15 @@
 import { Overlay, Label, Button, Container, BooleanInput, Panel, Progress, TextInput } from '@playcanvas/pcui';
 
-import { bytesToHuman } from '../../../common/utils.ts';
-import { AssetsStore } from '../../store/assetsStore.ts';
-import { MyAssetsStore } from '../../store/myAssetsStore.ts';
-import { SketchFabStore } from '../../store/sketchFabStore.ts';
+import { backend, UNSUPPORTED_TIP } from '@/common/backend';
+import { supports } from '@/common/supports';
+import { TooltipHandle } from '@/common/tooltips';
+import { bytesToHuman } from '@/common/utils';
+
+import { AssetsStore } from '../../store/assetsStore';
+import { MyAssetsStore } from '../../store/myAssetsStore';
+import { SketchFabStore } from '../../store/sketchFabStore';
 
 editor.once('load', () => {
-
     // global variables
     let selectedFilter;
     let selectedStoreFilter;
@@ -23,7 +26,7 @@ editor.once('load', () => {
     let licenses = null;
 
     // store object (AssetsStore, MyAssetsStore, SketchfabStore)
-    let store = new AssetsStore();
+    let store: AssetsStore | SketchFabStore | MyAssetsStore = new AssetsStore();
 
     // Create a new Intersection Observer to track visibility of Load More button
     const intersectionObserver = new IntersectionObserver((entries, observer) => {
@@ -49,7 +52,6 @@ editor.once('load', () => {
 
     // builds sorting dropdown with different sorting algorithms
     const buildSortingDropdown = (sortButton) => {
-
         sortingDropdown.clear();
 
         // descending checkbox
@@ -67,7 +69,7 @@ editor.once('load', () => {
         });
 
         descendingItem.on('click', () => {
-            booleanInput.value = !booleanInput.value;  // update checkbox
+            booleanInput.value = !booleanInput.value; // update checkbox
             sortDescending = booleanInput.value;
             sortStoreItems(store.sortPolicy);
             sortButton.icon = sortDescending ? 'E437' : 'E438';
@@ -79,7 +81,6 @@ editor.once('load', () => {
     let searchTimer;
 
     const buildSearchUI = (overlay) => {
-
         searchBar = new TextInput({
             placeholder: 'Search',
             class: 'search-store',
@@ -119,10 +120,10 @@ editor.once('load', () => {
 
             // position dropdown menu
             const parent = overlay.domContent.getBoundingClientRect();
-            const rect = sortButton.element.getBoundingClientRect();
+            const rect = sortButton.dom.getBoundingClientRect();
             const sortingDropdownRect = sortingDropdown.dom.getBoundingClientRect();
-            sortingDropdown.dom.style.left = `${rect.right - sortingDropdownRect.width - parent.left}px`;
-            sortingDropdown.dom.style.top = `${rect.bottom + 3 - parent.top}px`;
+            sortingDropdown.style.left = `${rect.right - sortingDropdownRect.width - parent.left}px`;
+            sortingDropdown.style.top = `${rect.bottom + 3 - parent.top}px`;
         });
     };
 
@@ -131,8 +132,7 @@ editor.once('load', () => {
         await loadStore();
     };
 
-    const buildFiltersUI = (leftPanel) => {
-
+    const buildFiltersUI = (leftPanel: Container) => {
         if (filtersToggle) {
             leftPanel.remove(filtersToggle);
         }
@@ -148,13 +148,9 @@ editor.once('load', () => {
         let filters = [];
 
         if (isSketchfabStore()) {
-            filters = [
-                { name: '3D', icon: 'E189' }
-            ];
+            filters = [{ name: '3D', icon: 'E189' }];
         } else if (isMyAssetsStore()) {
-            filters = [
-                { name: 'ALL', icon: 'E244' }
-            ];
+            filters = [{ name: 'ALL', icon: 'E244' }];
         } else {
             filters = [
                 { name: 'ALL', icon: 'E244' },
@@ -187,9 +183,7 @@ editor.once('load', () => {
         setSelectedFilter(filters[0].button, false);
     };
 
-
-    const buildStoreFiltersUI = (leftPanel) => {
-
+    const buildStoreFiltersUI = (leftPanel: Container) => {
         // storeItems toggle
         const filtersStores = new Panel({
             class: 'storeitems-toggle',
@@ -198,9 +192,9 @@ editor.once('load', () => {
         leftPanel.append(filtersStores);
 
         // filter list
-        const filters = [
+        const filters: { name: string; icon: string; button?: Button }[] = [
             { name: 'PLAYCANVAS', icon: 'E268' },
-            { name: 'SKETCHFAB', icon: 'E188' },
+            ...(backend().sketchfabCatalog ? [{ name: 'SKETCHFAB', icon: 'E188' }] : []),
             { name: 'MY ASSETS', icon: 'E439' }
         ];
 
@@ -219,13 +213,12 @@ editor.once('load', () => {
         setSelectedStore(filters[0].button, false);
     };
 
-
     // builds each of the item CMS UI components
-    const buildStoreUI = (root, item) => {
+    const buildStoreUI = (root: Container, item: any) => {
         const gridItem = new Container({
-            class: 'grid-item'
+            class: 'grid-item',
+            hidden: true
         });
-        gridItem.hidden = true;
 
         const thumb = new Image();
         thumb.style.width = '100%';
@@ -234,13 +227,15 @@ editor.once('load', () => {
         thumb.style.objectFit = 'cover';
         thumb.style['max-height'] = isMyAssetsStore() ? '200px' : '100%';
 
-        root.append(gridItem);
-
-        gridItem.dom.loading = 'lazy';  // lazy loading of images
+        thumb.loading = 'lazy';
         thumb.src = item.pictures[0];
 
         thumb.addEventListener('load', () => {
-            gridItem.on('click', (evt) => {
+            if (gridItem.destroyed) {
+                return;
+            }
+
+            gridItem.on('click', () => {
                 // editor.call('picker:store:cms:close');
                 sortingDropdown.hidden = true;
                 editor.call('picker:storeitem:open', panel, 'storeitem', item);
@@ -266,7 +261,7 @@ editor.once('load', () => {
             }
 
             if (item.views !== undefined) {
-                const viewsLabel = new Label({ class: 'text-item-views', text: `${item.views}` });  // views
+                const viewsLabel = new Label({ class: 'text-item-views', text: `${item.views}` }); // views
                 statsContainer.append(viewsLabel);
             }
 
@@ -282,16 +277,16 @@ editor.once('load', () => {
                 statsContainer.append(modifiedLabel);
             }
 
-            const sizeLabel = new Label({ class: 'text-item-size', text: bytesToHuman(item.size) });  // size
+            const sizeLabel = new Label({ class: 'text-item-size', text: bytesToHuman(item.size) }); // size
             statsContainer.append(sizeLabel);
         });
 
         gridItem.append(thumb);
+        root.append(gridItem);
     };
 
     // updates the current filter UI and triggers reloading
     const setSelectedFilter = (filter, refresh = true) => {
-
         sortingDropdown.hidden = true;
 
         if (filter === selectedFilter) {
@@ -313,10 +308,8 @@ editor.once('load', () => {
         }
     };
 
-
     // updates the current store UI and triggers reloading
     const setSelectedStore = (filter, refresh = true) => {
-
         sortingDropdown.hidden = true;
 
         if (filter === selectedStoreFilter) {
@@ -333,11 +326,9 @@ editor.once('load', () => {
 
         if (isSketchfabStore()) {
             store = new SketchFabStore();
-            // @ts-ignore
             metrics.increment({ metricsName: 'store.opened.sketchfab' });
         } else if (isMyAssetsStore()) {
             store = new MyAssetsStore();
-            // @ts-ignore
             metrics.increment({ metricsName: 'store.opened.myassets' });
         } else {
             store = new AssetsStore();
@@ -373,7 +364,6 @@ editor.once('load', () => {
     };
 
     const createFilePicker = () => {
-
         if (importStoreItemsButton) {
             headerUtils.remove(importStoreItemsButton);
         }
@@ -393,9 +383,11 @@ editor.once('load', () => {
             // import store items button
             importStoreItemsButton = new Button({
                 class: 'import-button',
-                icon: 'E222'
+                icon: 'E222',
+                enabled: !publishTooltip
             });
             headerUtils.appendBefore(importStoreItemsButton, btnClose);
+            publishTooltip?.attach(importStoreItemsButton.dom);
 
             importStoreItemsButton.on('click', () => {
                 filePicker.value = '';
@@ -406,7 +398,6 @@ editor.once('load', () => {
 
     // handles the flow for project importing including error and loading states
     const uploadStoreItems = async (files) => {
-
         if (files.length === 0) {
             return;
         }
@@ -423,16 +414,16 @@ editor.once('load', () => {
                 progressBar.value = progress * 100;
 
                 if (progress === 1) {
-                    progressLabel.text = 'Upload Complete! Importing... (Please don\'t close this window)';
+                    progressLabel.text = "Upload Complete! Importing... (Please don't close this window)";
                 }
             });
             const jobId = response.jobId;
 
-            var evt = editor.on('messenger:job.update', (msg) => {
+            const evt = editor.on('messenger:job.update', (msg) => {
                 if (msg.job.id === jobId) {
                     evt.unbind();
 
-                    if (msg.error)  {
+                    if (msg.error) {
                         editor.call('picker:project:buildAlert', rightPanel, `error during import: ${msg.error}`);
                     }
                     toggleProgress(false);
@@ -520,6 +511,11 @@ editor.once('load', () => {
     });
     rightPanel.append(itemsContainer);
 
+    // one tooltip, moved to each rebuilt store upload button
+    const publishTooltip = backend().storePublishing
+        ? null
+        : TooltipHandle.make({ ...UNSUPPORTED_TIP, align: 'bottom' });
+
     // controllers
 
     // displays or hides the loading bar in the CMS main panel based on parameter
@@ -543,7 +539,7 @@ editor.once('load', () => {
             class: 'load-more-button'
         });
         rightPanel.append(loadMoreButton);
-        intersectionObserver.observe(loadMoreButton.element);
+        intersectionObserver.observe(loadMoreButton.dom);
         loadMoreButton.on('click', () => {
             loadMoreStore();
         });
@@ -566,7 +562,6 @@ editor.once('load', () => {
 
     // loads the current store items into the store main panel
     const loadStore = async () => {
-
         // shows progress with a delay to avoid flickering
         const timeoutId = setTimeout(() => {
             toggleProgress(true);
@@ -584,7 +579,6 @@ editor.once('load', () => {
         let newItems;
         try {
             newItems = await store.load(selectedFilter, searchString, tags, sortDescending);
-
         } catch (err) {
             console.error('failed to retrieve a list of store items', err);
         } finally {
@@ -622,7 +616,6 @@ editor.once('load', () => {
         }, 500);
 
         try {
-
             let tags = null;
             let searchString = searchBar.value.trim();
             if (searchString.length > 1 && searchString[0] === '#') {
@@ -640,7 +633,6 @@ editor.once('load', () => {
             if (store.moreExists()) {
                 setupLoadMoreButton();
             }
-
         } catch (err) {
             console.error('failed to retrieve a list of store items', err);
         } finally {
@@ -657,19 +649,18 @@ editor.once('load', () => {
 
     const destroyEvents = () => {
         if (events) {
-            events.forEach(e => e.unbind());
+            events.forEach((e) => e.unbind());
             events = [];
         }
     };
-
 
     // LOCAL UTILS
 
     // EVENTS
 
     // ESC key should close popup
-    const onKeyDown = function (e) {
-        if (e.target && /input|textarea/i.test(e.target.tagName)) {
+    const onKeyDown = function (e: KeyboardEvent) {
+        if (e.target instanceof HTMLElement && /input|textarea/i.test(e.target.tagName)) {
             return;
         }
 
@@ -720,7 +711,9 @@ editor.once('load', () => {
 
     // method to display panel
     editor.method('picker:store:cms', async () => {
-
+        if (!supports('storeCatalog')) {
+            return;
+        }
         licenses = await loadLicenses();
 
         loadStore();

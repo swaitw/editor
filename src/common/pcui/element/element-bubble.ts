@@ -3,7 +3,7 @@ import { Element } from '@playcanvas/pcui';
 const CLASS_ROOT = 'pcui-bubble';
 
 class Bubble extends Element {
-    constructor(args = {}) {
+    constructor(args: any = {}) {
         super(args);
 
         this.class.add(CLASS_ROOT);
@@ -37,9 +37,9 @@ class Bubble extends Element {
         this.emit('deactivate');
     }
 
-    position(x = 0, y = 0) {
-        this.style.left = (typeof x === 'number') ? `${x}px` : x;
-        this.style.top = (typeof y === 'number') ? `${y}px` : y;
+    position(x: number | string = 0, y: number | string = 0) {
+        this.style.left = typeof x === 'number' ? `${x}px` : x;
+        this.style.top = typeof y === 'number' ? `${y}px` : y;
     }
 }
 

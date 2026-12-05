@@ -1,4 +1,6 @@
-import { WorkerClient } from '../../core/worker/worker-client.ts';
+import type { Observer } from '@playcanvas/observer';
+
+import { WorkerClient } from '@/core/worker/worker-client';
 
 editor.once('load', () => {
     const workerClient = new WorkerClient(`${config.url.frontend}js/search.worker.js`);
@@ -15,12 +17,15 @@ editor.once('load', () => {
         editor.emit('editor:search:files:end');
     };
 
-    const checkCanDiscard = (asset, includeRegex, excludeRegex) => {
+    const checkCanDiscard = (asset: Observer, includeRegex: RegExp | null, excludeRegex: RegExp | null) => {
         if (!includeRegex && !excludeRegex) {
             return false;
         }
 
         const path = editor.call('assets:virtualPath', asset);
+        if (!path) {
+            return true; // discard assets with invalid paths
+        }
 
         // if include is present, discard asset if there's no match to the include regex
         const includeMatch = path.match(includeRegex);
@@ -76,7 +81,6 @@ editor.once('load', () => {
                     continue;
                 }
 
-                // eslint-disable-next-line no-loop-func
                 editor.call('assets:contents:get', asset, (err, contents) => {
                     if (err) {
                         done++;

@@ -1,11 +1,17 @@
-import { LegacyOverlay } from '../../common/ui/overlay.ts';
-import { ModelAssetInspectorMeshInstances } from '../inspector/assets/model-mesh-instances.ts';
+import { Overlay } from '@playcanvas/pcui';
+
+import { unsetObserver } from '@/editor/driver/observer-unset';
+
+import { ModelAssetInspectorMeshInstances } from '../inspector/assets/model-mesh-instances';
+
+import { addSidePanelOverlayClose } from './side-panel-overlay';
 
 editor.once('load', () => {
-    const overlay = new LegacyOverlay();
-    overlay.class.add('picker-node');
-    overlay.center = false;
-    overlay.hidden = true;
+    const overlay = new Overlay({
+        class: 'picker-node',
+        hidden: true
+    });
+    addSidePanelOverlayClose(overlay);
 
     const root = editor.call('layout.root');
     root.append(overlay);
@@ -45,12 +51,11 @@ editor.once('load', () => {
         currentAsset = null;
     });
 
-    const addMapping = function (index, assetId) {
+    const addMapping = function (index: number, assetId: string) {
         const resourceIds = [];
         const actions = [];
 
         for (let i = 0, len = currentEntities.length; i < len; i++) {
-
             const history = currentEntities[i].history.enabled;
             currentEntities[i].history.enabled = false;
 
@@ -102,7 +107,7 @@ editor.once('load', () => {
                     item.history.enabled = false;
 
                     if (actions[i].undo === undefined) {
-                        item.unset(actions[i].path);
+                        unsetObserver(item, actions[i].path);
                     } else {
                         item.set(actions[i].path, actions[i].undo);
                     }
@@ -126,7 +131,7 @@ editor.once('load', () => {
         });
     };
 
-    const isAlreadyOverridden = function (index) {
+    const isAlreadyOverridden = function (index: number) {
         const len = currentEntities.length;
         let overrideCount = 0;
         for (let i = 0; i < len; i++) {
@@ -137,7 +142,6 @@ editor.once('load', () => {
 
         return overrideCount && overrideCount === len;
     };
-
 
     // open asset picker
     editor.method('picker:node', (entities) => {
@@ -187,9 +191,7 @@ editor.once('load', () => {
                 evtModelEntityPermissions.unbind();
             });
         });
-
     });
-
 
     // close asset picker
     editor.method('picker:node:close', () => {

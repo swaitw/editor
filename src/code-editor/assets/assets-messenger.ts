@@ -1,16 +1,8 @@
 editor.once('load', () => {
-    const validTypes = [
-        'css',
-        'folder',
-        'html',
-        'json',
-        'script',
-        'shader',
-        'text'
-    ];
+    const validTypes = ['css', 'folder', 'html', 'json', 'script', 'shader', 'text'];
 
     // create new asset
-    editor.on('messenger:asset.new', (data) => {
+    editor.on('messenger:asset.new', (data: unknown) => {
         if (data.asset.branchId !== config.self.branch.id) {
             return;
         }
@@ -32,7 +24,7 @@ editor.once('load', () => {
     });
 
     // remove
-    editor.on('messenger:asset.delete', (data) => {
+    editor.on('messenger:asset.delete', (data: unknown) => {
         const asset = editor.call('assets:getUnique', data.asset.id);
         if (!asset) {
             return;
@@ -41,9 +33,10 @@ editor.once('load', () => {
     });
 
     // remove multiple
-    editor.on('messenger:assets.delete', (data) => {
+    editor.on('messenger:assets.delete', (data: unknown) => {
         for (let i = 0; i < data.assets.length; i++) {
-            const asset = editor.call('assets:getUnique', parseInt(data.assets[i], 10));
+            const assetId = data.assets[i];
+            const asset = editor.call('assets:getUnique', parseInt(assetId, 10));
             if (!asset) {
                 continue;
             }

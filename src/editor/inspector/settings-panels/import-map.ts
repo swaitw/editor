@@ -1,18 +1,13 @@
 import { Container, Button } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
 
-/** @import { Asset } from '@playcanvas/editor-api' */
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'projectSettings',
         label: 'Json',
@@ -52,7 +47,17 @@ const DOM = () => [
 ];
 
 class ImportMapSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _selectExistingButton: Button;
+
+    _createDefaultButton: Button;
+
+    _buttonContainer: Container;
+
+    _selectExistingTooltip: TooltipHandle;
+
+    _createDefaultTooltip: TooltipHandle;
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'IMPORT MAP';
         args.attributes = ATTRIBUTES;
@@ -70,16 +75,15 @@ class ImportMapSettingsPanel extends BaseSettingsPanel {
             }
         });
 
-
-        this._selectExistingTooltip = LegacyTooltip.attach({
-            target: this._selectExistingButton.element,
+        this._selectExistingTooltip = TooltipHandle.attach({
+            target: this._selectExistingButton.dom,
             text: 'Select an existing Import Map',
             align: 'bottom',
             root: editor.call('layout.root')
         });
 
-        this._createDefaultTooltip = LegacyTooltip.attach({
-            target: this._createDefaultButton.element,
+        this._createDefaultTooltip = TooltipHandle.attach({
+            target: this._createDefaultButton.dom,
             text: 'Create a default Import Map',
             align: 'bottom',
             root: editor.call('layout.root')
@@ -93,11 +97,19 @@ class ImportMapSettingsPanel extends BaseSettingsPanel {
                 this._loadLayout();
             }
         });
+
+        // Clear the import map setting when the asset is removed
+        editor.on('assets:remove', (asset) => {
+            const id = this._projectSettings.get('importMap');
+            if (id && asset.get('id').toString() === id.toString()) {
+                this._projectSettings.set('importMap', null);
+            }
+        });
     }
 
     _loadLayout() {
         const id = this._projectSettings.get('importMap');
-        const asset = this._args.assets.get(id);
+        const asset = (this._args.assets as { get(id: unknown): unknown }).get(id);
         if (id && asset) {
             this._attributesInspector.getField('importMap').hidden = false;
             this._buttonContainer.hidden = true;
@@ -108,7 +120,7 @@ class ImportMapSettingsPanel extends BaseSettingsPanel {
         }
     }
 
-    _setImportMap(asset) {
+    _setImportMap(asset: { get: (path: string) => unknown } | null) {
         const id = asset && asset.get ? asset.get('id') : null;
         if (id) {
             this._projectSettings.set('importMap', id.toString());
@@ -131,14 +143,14 @@ class ImportMapSettingsPanel extends BaseSettingsPanel {
     }
 
     _clickCreateDefault() {
-        this._createDefaultButton.disabled = true;
+        this._createDefaultButton.enabled = false;
         editor.call('assets:create:json', {
-            name: 'Import Map',
+            name: 'import-map.json',
             json: JSON.stringify({ imports: {} }, null, 2),
             spaces: 2,
             noSelect: true,
             callback: (err, id) => {
-                this._createDefaultButton.disabled = false;
+                this._createDefaultButton.enabled = true;
                 if (err) {
                     console.error(err);
                     return;

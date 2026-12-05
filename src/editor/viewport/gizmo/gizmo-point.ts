@@ -1,8 +1,10 @@
 import { Events } from '@playcanvas/observer';
+import { Color, CULLFACE_NONE, Entity, math, PROJECTION_PERSPECTIVE, Quat, Vec3 } from 'playcanvas';
 
-import { assignEvents } from '../../../common/utils.ts';
-import { GIZMO_MASK } from '../../../core/constants.ts';
-import { createColorMaterial } from '../viewport-color-material.ts';
+import { assignEvents } from '@/common/utils';
+import { GIZMO_MASK } from '@/core/constants';
+
+import { createColorMaterial } from '../viewport-color-material';
 
 editor.once('viewport:load', (app) => {
     const pool = [];
@@ -12,27 +14,27 @@ editor.once('viewport:load', (app) => {
     let dragPoint = null;
     let mouseTap;
     let evtTapStart;
-    const pickStart = new pc.Vec3();
-    const vecA = new pc.Vec3();
-    const vecB = new pc.Vec3();
-    const vecC = new pc.Vec3();
-    const vecD = new pc.Vec3();
-    const vecE = new pc.Vec3();
-    const quatA = new pc.Quat();
+    const pickStart = new Vec3();
+    const vecA = new Vec3();
+    const vecB = new Vec3();
+    const vecC = new Vec3();
+    const vecD = new Vec3();
+    const vecE = new Vec3();
+    const quatA = new Quat();
 
-    const container = new pc.Entity();
+    const container = new Entity();
     container.name = 'gizmo-points';
     container.__editor = true;
     app.root.addChild(container);
 
-    var material = createColorMaterial();
-    material.color = new pc.Color(1.0, 1.0, 1.0);
-    material.cull = pc.CULLFACE_NONE;
+    const material = createColorMaterial();
+    material.color = new Color(1.0, 1.0, 1.0);
+    material.cull = CULLFACE_NONE;
     material.update();
 
     const layer = editor.call('gizmo:layers', 'Axis Gizmo');
 
-    const pickPlane = function (x, y) {
+    const pickPlane = function (x: number, y: number) {
         const camera = editor.call('camera:current');
         const mouseWPos = camera.camera.screenToWorld(x, y, 1);
         const posGizmo = vecE.copy(dragPoint.position);
@@ -41,7 +43,7 @@ editor.once('viewport:load', (app) => {
         const planeNormal = vecC.set(0, 0, 0);
         planeNormal[dragPoint.axis] = 1;
 
-        if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+        if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
             rayDirection.copy(mouseWPos).sub(rayOrigin).normalize();
         } else {
             rayOrigin.add(mouseWPos);
@@ -54,18 +56,18 @@ editor.once('viewport:load', (app) => {
         quatA.transformVector(planeNormal, planeNormal);
 
         vecD.copy(rayOrigin).sub(posGizmo).normalize();
-        planeNormal.copy(vecD.sub(planeNormal.scale(planeNormal.dot(vecD))).normalize());
+        planeNormal.copy(vecD.sub(planeNormal.mulScalar(planeNormal.dot(vecD))).normalize());
 
         const rayPlaneDot = planeNormal.dot(rayDirection);
         const planeDist = posGizmo.dot(planeNormal);
         const pointPlaneDist = (planeNormal.dot(rayOrigin) - planeDist) / rayPlaneDot;
-        const pickedPos = rayDirection.scale(-pointPlaneDist).add(rayOrigin);
+        const pickedPos = rayDirection.mulScalar(-pointPlaneDist).add(rayOrigin);
 
         // single axis
         planeNormal.set(0, 0, 0);
         planeNormal[dragPoint.axis] = 1;
         quatA.transformVector(planeNormal, planeNormal);
-        pickedPos.copy(planeNormal.scale(planeNormal.dot(pickedPos)));
+        pickedPos.copy(planeNormal.mulScalar(planeNormal.dot(pickedPos)));
 
         quatA.invert().transformVector(pickedPos, pickedPos);
 
@@ -76,7 +78,7 @@ editor.once('viewport:load', (app) => {
         return pickedPos;
     };
 
-    const onTapStart = function (tap) {
+    const onTapStart = function (tap: { button: number; x: number; y: number }) {
         if (tap.button !== 0 || !hoverPoint) {
             return;
         }
@@ -94,7 +96,7 @@ editor.once('viewport:load', (app) => {
         editor.call('viewport:pick:state', false);
     };
 
-    const onTapMove = function (tap) {
+    const onTapMove = function (tap: { x: number; y: number }) {
         if (!dragPoint) {
             return;
         }
@@ -102,7 +104,7 @@ editor.once('viewport:load', (app) => {
         mouseTap = tap;
     };
 
-    const onTapEnd = function (tap) {
+    const onTapEnd = function (tap: { button: number }) {
         if (tap.button !== 0) {
             return;
         }
@@ -123,47 +125,58 @@ editor.once('viewport:load', (app) => {
         editor.call('viewport:pick:state', true);
     };
 
-    function Gizmo(axis, dir) {
-        assignEvents(this);
-        this.entity = null;
-        this.axis = axis || 'y';
-        this.dir = dir === undefined ? 1 : dir;
-        this.rotation = new pc.Quat();
-        this.position = new pc.Vec3();
-        this.scale = new pc.Vec3(1, 1, 1);
-    }
-    Gizmo.prototype = Object.create(Events.prototype);
+    class Gizmo extends Events {
+        entity: any = null;
 
-    Gizmo.prototype.update = function () {
-        if (!this.entity) {
-            return;
+        axis: string;
+
+        dir: number;
+
+        rotation: any;
+
+        position: any;
+
+        scale: any;
+
+        constructor(axis: string | undefined, dir: number | undefined) {
+            super();
+            assignEvents(this);
+            this.axis = axis || 'y';
+            this.dir = dir === undefined ? 1 : dir;
+            this.rotation = new Quat();
+            this.position = new Vec3();
+            this.scale = new Vec3(1, 1, 1);
         }
 
-        const camera = editor.call('camera:current');
-        const posCamera = camera.getPosition();
-        const pos = this.entity.getLocalPosition();
-        let scale = 1;
+        update() {
+            if (!this.entity) {
+                return;
+            }
 
-        // scale to screen space
-        if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
-            const dot = vecA.copy(pos).sub(posCamera).dot(camera.forward);
-            const denom = 1280 / (2 * Math.tan(camera.camera.fov * pc.math.DEG_TO_RAD / 2));
-            scale = Math.max(0.0001, (dot / denom) * 150) * gizmoSize;
-        } else {
-            scale = camera.camera.orthoHeight / 3 * gizmoSize;
+            const camera = editor.call('camera:current');
+            const posCamera = camera.getPosition();
+            const pos = this.entity.getLocalPosition();
+            let scale;
+
+            // scale to screen space
+            if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
+                const dot = vecA.copy(pos).sub(posCamera).dot(camera.forward);
+                const denom = 1280 / (2 * Math.tan((camera.camera.fov * math.DEG_TO_RAD) / 2));
+                scale = Math.max(0.0001, (dot / denom) * 150) * gizmoSize;
+            } else {
+                scale = (camera.camera.orthoHeight / 3) * gizmoSize;
+            }
+            vecA.copy(this.scale).mulScalar(scale);
+            this.entity.setLocalScale(vecA);
         }
-        vecA.copy(this.scale).scale(scale);
-        this.entity.setLocalScale(vecA);
-    };
 
-    Object.defineProperty(Gizmo.prototype, 'enabled', {
-        set: function (value) {
+        set enabled(value: boolean) {
             if (!!value === !!this.entity) {
                 return;
             }
 
             if (value) {
-                this.entity = new pc.Entity();
+                this.entity = new Entity();
                 this.entity.addComponent('model', {
                     type: 'box',
                     receiveShadows: false,
@@ -181,13 +194,14 @@ editor.once('viewport:load', (app) => {
                 this.entity.destroy();
                 this.entity = null;
             }
-        },
-        get: function () {
+        }
+
+        get enabled() {
             return !!this.entity;
         }
-    });
+    }
 
-    editor.method('gizmo:point:create', (axis, position, dir) => {
+    editor.method('gizmo:point:create', (axis: string | undefined, position: Vec3 | null, dir: number | undefined) => {
         let item = pool.shift();
         if (!item) {
             item = new Gizmo();
@@ -196,7 +210,7 @@ editor.once('viewport:load', (app) => {
         item.axis = axis || 'y';
         item.dir = dir === undefined ? 1 : dir;
         if (position) {
-            axis.position.copy(position);
+            item.position.copy(position);
         }
         item.enabled = true;
         points.push(item.entity);
@@ -220,7 +234,7 @@ editor.once('viewport:load', (app) => {
     });
 
     // on picker hover
-    editor.on('viewport:pick:hover', (node, picked) => {
+    editor.on('viewport:pick:hover', (node: Entity | null, picked: unknown) => {
         let match = false;
         if (node && node.__editor && node.point) {
             match = points.indexOf(node) !== -1;
@@ -263,13 +277,17 @@ editor.once('viewport:load', (app) => {
             vecA.copy(point).sub(pickStart);
 
             let length = vecA.length();
-            if ((vecA[dragPoint.axis] < 0 && dragPoint.dir === 1) || (vecA[dragPoint.axis] > 0 && dragPoint.dir === -1)) {
+            if (
+                (vecA[dragPoint.axis] < 0 && dragPoint.dir === 1) ||
+                (vecA[dragPoint.axis] > 0 && dragPoint.dir === -1)
+            ) {
                 length *= -1;
             }
 
             dragPoint.emit('dragMove', length);
         }
-
-        editor.call('viewport:render');
+        // no viewport:render here: this runs every rendered frame while dragging, so
+        // it would loop forever when the mouse is held still. the active-drag render
+        // in viewport-tap drives the redraw as the mouse actually moves.
     });
 });

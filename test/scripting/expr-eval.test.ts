@@ -1,11 +1,10 @@
 import { expect } from 'chai';
 import { describe, it } from 'mocha';
 
-import { evaluate } from '../../src/editor/scripting/expr-eval/evaluate.ts';
-import { parse } from '../../src/editor/scripting/expr-eval/parser.ts';
+import { evaluate } from '../../src/editor/scripting/expr-eval/evaluate';
+import { parse } from '../../src/editor/scripting/expr-eval/parser';
 
 describe('expr-eval: Evaluate Function', () => {
-
     it('should handle integer arithmetic', () => {
         expect(evaluate('2 + 3')).to.equal(5);
         expect(evaluate('10 - 4')).to.equal(6);
@@ -59,7 +58,7 @@ describe('expr-eval: Evaluate Function', () => {
         const context = { b: [2, 3, 4] };
         expect(evaluate('b[1] + b[2]', context)).to.equal(7);
         expect(evaluate('b[0] + b[2]', context)).to.equal(6);
-        expect(evaluate('b[0] + b[100]', context)).to.be.NaN; // eslint-disable-line no-unused-expressions
+        expect(evaluate('b[0] + b[100]', context)).to.be.NaN;
     });
 
     it('should handle cyclical references', () => {
@@ -81,19 +80,17 @@ describe('expr-eval: Evaluate Function', () => {
     // Failures
 
     it('should throw correct Syntax Errors', () => {
-        expect(_ => evaluate('a + ')).to.throw(SyntaxError);
-        expect(_ => evaluate('a asd')).to.throw(SyntaxError);
-        expect(_ => evaluate('(((')).to.throw(SyntaxError);
+        expect((_) => evaluate('a + ')).to.throw(SyntaxError);
+        expect((_) => evaluate('a asd')).to.throw(SyntaxError);
+        expect((_) => evaluate('(((')).to.throw(SyntaxError);
     });
 
     it('should throw correct Reference Errors', () => {
         expect(() => evaluate('a')).to.throw(ReferenceError);
     });
-
 });
 
 describe('expr-eval: Parse Expression', () => {
-
     it('should parse and expression into AST', () => {
         expect(parse('2 + 3')).to.deep.equal({
             type: 'BinaryExpression',
@@ -107,5 +104,4 @@ describe('expr-eval: Parse Expression', () => {
         const ast = parse('2 + 3');
         expect(evaluate(ast)).to.equal(5);
     });
-
 });

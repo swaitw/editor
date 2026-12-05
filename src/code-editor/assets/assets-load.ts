@@ -1,13 +1,22 @@
 import { Observer } from '@playcanvas/observer';
 
-import { ObserverSync } from '../../common/observer-sync.ts';
+import { ObserverSync } from '@/common/observer-sync';
+import { createLog } from '@/common/sentry';
+
+const log = createLog('<PATH>');
 
 editor.once('load', () => {
-    const syncPaths = [
-        'name',
-        'file',
-        'data'
-    ];
+    const syncPaths = ['name', 'file', 'data'];
+
+    // Paths that should not be synced to the server
+    // (file.url and file.variants contain client-computed URLs that don't exist in the server document schema)
+    const isExcludedPath = (path: string[]): boolean => {
+        if (path[0] !== 'file' || path.length < 2) {
+            return false;
+        }
+        // Exclude file.url and file.variants (which contains computed URLs)
+        return path[1] === 'url' || path[1] === 'variants';
+    };
 
     let totalAssets = 0;
     let loadedAssets = 0;
@@ -15,7 +24,7 @@ editor.once('load', () => {
     const docIndex = {};
 
     // Load asset from C3 and call callback
-    editor.method('assets:loadOne', (uniqueId, callback) => {
+    editor.method('assets:loadOne', (uniqueId: string | number, callback?: (asset: Observer) => void) => {
         uniqueId = uniqueId.toString(); // ensure id is string
         const connection = editor.call('realtime:connection');
         const assetDoc = connection.get('assets', uniqueId);
@@ -24,7 +33,7 @@ editor.once('load', () => {
         let asset;
 
         // handle errors
-        assetDoc.on('error', (err) => {
+        assetDoc.on('error', (err: unknown) => {
             log.error(err);
             editor.emit('assets:error', err);
             editor.call('status:error', `Realtime error for asset "${asset ? asset.get('name') : uniqueId}": ${err}`);
@@ -48,8 +57,13 @@ editor.once('load', () => {
             });
 
             // client -> server
-            asset.sync.on('op', (op) => {
+            asset.sync.on('op', (op: { p: string[] }) => {
                 if (!editor.call('permissions:write')) {
+                    return;
+                }
+
+                // Skip client-computed paths that don't exist in server document
+                if (isExcludedPath(op.p)) {
                     return;
                 }
 
@@ -57,23 +71,24 @@ editor.once('load', () => {
             });
 
             // server -> client
-            assetDoc.on('op', (ops, local) => {
+            assetDoc.on('op', (ops: { p: string[]; oi?: unknown; od?: unknown }[], local: boolean) => {
                 if (local) {
                     return;
                 }
 
                 for (let i = 0; i < ops.length; i++) {
+                    const op = ops[i];
                     let dirty = true;
 
                     // When the file changes this means that the
                     // save operation has finished
-                    if (ops[i].p.length === 1 && ops[i].p[0] === 'file') {
-                        if (ops[i].oi && ops[i].oi.hash !== asset.get('file.hash')) {
+                    if (op.p.length === 1 && op.p[0] === 'file') {
+                        if (op.oi && op.oi.hash !== asset.get('file.hash')) {
                             dirty = false;
                         }
                     }
 
-                    asset.sync.write(ops[i]);
+                    asset.sync.write(op);
 
                     if (!dirty) {
                         editor.emit('documents:dirty', data.id, false);
@@ -91,26 +106,26 @@ editor.once('load', () => {
         assetDoc.subscribe();
     });
 
-
     // Handle asset path changes
-    editor.method('assets:fs:paths:patch', (data) => {
+    editor.method('assets:fs:paths:patch', (data: { uniqueId: string; id: string; path: string[] }[]) => {
         const connection = editor.call('realtime:connection');
         const assets = connection.collections.assets;
 
         for (let i = 0; i < data.length; i++) {
-            if (!assets.hasOwnProperty(data[i].uniqueId)) {
+            const item = data[i];
+            if (!Object.prototype.hasOwnProperty.call(assets, item.uniqueId)) {
                 continue;
             }
 
             // force snapshot path data
-            assets[data[i].uniqueId].data.path = data[i].path;
+            assets[item.uniqueId].data.path = item.path;
 
             // sync observer
-            const observer = editor.call('assets:get', data[i].id);
+            const observer = editor.call('assets:get', item.id);
             if (observer) {
                 observer.sync.write({
                     p: ['path'],
-                    oi: data[i].path,
+                    oi: item.path,
                     od: null
                 });
             }
@@ -118,7 +133,7 @@ editor.once('load', () => {
     });
 
     // destroy documents if assets are deleted
-    editor.on('assets:remove', (asset) => {
+    editor.on('assets:remove', (asset: Observer) => {
         const doc = docIndex[asset.get('uniqueId')];
         if (doc) {
             doc.unsubscribe();
@@ -130,50 +145,52 @@ editor.once('load', () => {
     const loadEditableAssets = function () {
         editor.call('assets:load:progress', 0);
 
-        editor.api.globals.rest.projects.projectAssets('codeeditor')
-        .on('load', (status, res) => {
-            if (!res.length) {
-                editor.emit('assets:load');
-                editor.call('status:clear');
-                return;
-            }
-
-            totalAssets = res.length;
-            loadedAssets = 0;
-
-            // do bulk subscribe in batches of 'batchSize' assets
-            const batchSize = 256;
-            let startBatch = 0;
-            const connection = editor.call('realtime:connection');
-
-            const onLoad = function () {
-                loadedAssets++;
-                editor.emit('assets:load:progress', loadedAssets / totalAssets);
-                if (totalAssets === loadedAssets) {
+        editor.api.globals.rest.projects
+            .projectAssets('codeeditor')
+            .on('load', (_status: unknown, res: { uniqueId: string }[]) => {
+                if (!res.length) {
+                    editor.emit('assets:load:progress', 1);
                     editor.emit('assets:load');
                     editor.call('status:clear');
+                    return;
                 }
-            };
 
-            while (startBatch < totalAssets) {
-                // start bulk subscribe
-                connection.startBulk();
-                for (let i = startBatch; i < startBatch + batchSize && i < totalAssets; i++) {
-                    editor.call('assets:loadOne', res[i].uniqueId, onLoad);
+                totalAssets = res.length;
+                loadedAssets = 0;
+
+                // do bulk subscribe in batches of 'batchSize' assets
+                const batchSize = 256;
+                let startBatch = 0;
+                const connection = editor.call('realtime:connection');
+
+                const onLoad = function () {
+                    loadedAssets++;
+                    editor.emit('assets:load:progress', loadedAssets / totalAssets);
+                    if (totalAssets === loadedAssets) {
+                        editor.emit('assets:load');
+                        editor.call('status:clear');
+                    }
+                };
+
+                while (startBatch < totalAssets) {
+                    // start bulk subscribe
+                    connection.startBulk();
+                    for (let i = startBatch; i < startBatch + batchSize && i < totalAssets; i++) {
+                        editor.call('assets:loadOne', res[i].uniqueId, onLoad);
+                    }
+                    // end bulk subscribe and send message to server
+                    connection.endBulk();
+
+                    startBatch += batchSize;
                 }
-                // end bulk subscribe and send message to server
-                connection.endBulk();
-
-                startBatch += batchSize;
-            }
-        })
-        .on('error', (status, error) => {
-            if (error) {
-                editor.call('status:error', `Error: ${error}(Status: ${status})`);
-            } else {
-                editor.call('status:error', `Error - Status ${status}`);
-            }
-        });
+            })
+            .on('error', (status: number, error?: string) => {
+                if (error) {
+                    editor.call('status:error', `Error: ${error}(Status: ${status})`);
+                } else {
+                    editor.call('status:error', `Error - Status ${status}`);
+                }
+            });
     };
 
     // this is for reconnections

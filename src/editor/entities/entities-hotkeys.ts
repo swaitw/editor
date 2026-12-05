@@ -29,7 +29,6 @@ editor.once('load', () => {
         }
     });
 
-
     // duplicate
     editor.call('hotkey:register', 'entity:duplicate', {
         key: 'd',
@@ -143,8 +142,30 @@ editor.once('load', () => {
             }
 
             const items = editor.call('selector:items');
-            if (items.length === 0 || items.length === 1 && editor.call('selector:type') === 'entity') {
+            if (items.length === 0 || (items.length === 1 && editor.call('selector:type') === 'entity')) {
                 editor.call('entities:paste', items[0]);
+            }
+        }
+    });
+
+    // select all
+    // ctrl + a
+    editor.call('hotkey:register', 'entity:select-all', {
+        key: 'a',
+        ctrl: true,
+        callback: function () {
+            if (editor.call('picker:isOpen')) {
+                return;
+            }
+
+            const type = editor.call('selector:type');
+            if (type !== 'entity') {
+                return;
+            }
+
+            const entities = editor.call('entities:list');
+            if (entities.length) {
+                editor.call('selector:set', 'entity', entities);
             }
         }
     });

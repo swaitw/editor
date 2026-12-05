@@ -1,44 +1,51 @@
+import type { EventHandle, ObserverList } from '@playcanvas/observer';
 import { Observer } from '@playcanvas/observer';
 import { Element } from '@playcanvas/pcui';
+import type { ElementArgs } from '@playcanvas/pcui';
 
-import { CubemapThumbnailRenderer } from '../../thumbnail-renderers/cubemap-thumbnail-renderer.ts';
-import { FontThumbnailRenderer } from '../../thumbnail-renderers/font-thumbnail-renderer.ts';
-import { MaterialThumbnailRenderer } from '../../thumbnail-renderers/material-thumbnail-renderer.ts';
-import { ModelThumbnailRenderer } from '../../thumbnail-renderers/model-thumbnail-renderer.ts';
-import { RenderThumbnailRenderer } from '../../thumbnail-renderers/render-thumbnail-renderer.ts';
-import { SpriteThumbnailRenderer } from '../../thumbnail-renderers/sprite-thumbnail-renderer.ts';
-import { buildQueryUrl } from '../../utils.ts';
-import { CLASS_MULTIPLE_VALUES } from '../constants.ts';
+import type { AssetObserver } from '@/editor-api';
 
-/**
- * @import { ObserverList } from '@playcanvas/observer';
- * @import { ElementArgs } from '@playcanvas/pcui';
- */
+import { CubemapThumbnailRenderer } from '../../thumbnail-renderers/cubemap-thumbnail-renderer';
+import { FontThumbnailRenderer } from '../../thumbnail-renderers/font-thumbnail-renderer';
+import { MaterialThumbnailRenderer } from '../../thumbnail-renderers/material-thumbnail-renderer';
+import { ModelThumbnailRenderer } from '../../thumbnail-renderers/model-thumbnail-renderer';
+import { RenderThumbnailRenderer } from '../../thumbnail-renderers/render-thumbnail-renderer';
+import { SpriteThumbnailRenderer } from '../../thumbnail-renderers/sprite-thumbnail-renderer';
+import { TemplateThumbnailRenderer } from '../../thumbnail-renderers/template-thumbnail-renderer';
+import { buildQueryUrl } from '../../utils';
+import { CLASS_MULTIPLE_VALUES } from '../constants';
 
 const CLASS_ASSET_THUMB = 'pcui-asset-thumb';
 const CLASS_ASSET_THUMB_EMPTY = 'pcui-asset-thumb-empty';
 const CLASS_ASSET_THUMB_MISSING = 'pcui-asset-thumb-missing';
 const CLASS_ASSET_PREFIX = 'asset-icon-prefix';
+const CLASS_ASSET_THUMB_FONT_PENDING = 'pcui-asset-thumb-font-pending';
 const CLASS_FLIP_Y = 'flip-y';
 
 const CANVAS_TYPES = {
-    'cubemap': true,
-    'font': true,
-    'material': true,
-    'model': true,
-    'sprite': true,
-    'render': true
+    cubemap: true,
+    font: true,
+    material: true,
+    model: true,
+    sprite: true,
+    render: true,
+    template: false // TODO: Change to true after testing with optimizations (GH Issue #783)
 };
 
-/**
- * @typedef AssetThumbnailArgs
- * @property {ObserverList} [assets] - The assets list.
- * @property {Observer} [sceneSettings] - The scene settings.
- * @property {number} [canvasWidth] - Fixed width for the canvas. Increases performance but uses
- * same canvas resolution every time.
- * @property {number} [canvasHeight] - Fixed height for the canvas. Increases performance but uses
- * same canvas resolution every time.
- */
+type AssetThumbnailArgs = {
+    /** The assets list. */
+    assets?: ObserverList;
+    /** The scene settings. */
+    sceneSettings?: Observer;
+    /** Fixed width for the canvas. Increases performance but uses same canvas resolution every time. */
+    canvasWidth?: number;
+    /** Fixed height for the canvas. Increases performance but uses same canvas resolution every time. */
+    canvasHeight?: number;
+
+    renderChanges?: boolean;
+
+    value?: number;
+};
 
 /**
  * Shows an asset thumbnail. Depending on the asset type that can be an image or a canvas rendering.
@@ -46,12 +53,37 @@ const CANVAS_TYPES = {
  * @property {boolean} renderChanges If true the input will flash when changed.
  */
 class AssetThumbnail extends Element {
-    /**
-     * Creates a new AssetThumbnail.
-     *
-     * @param {AssetThumbnailArgs & ElementArgs} [args] - The arguments.
-     */
-    constructor(args = {}) {
+    private _assets: ObserverList | null;
+
+    private _sceneSettings: Observer | null;
+
+    private _canvasWidth: number | null;
+
+    private _canvasHeight: number | null;
+
+    private _domImage: HTMLImageElement | null;
+
+    private _domCanvas: HTMLCanvasElement | null;
+
+    private _canvasRenderer: any | null;
+
+    private _canvasDirty: boolean;
+
+    private _renderCanvasTimeout: any | null;
+
+    private _evtThumbnailSet: EventHandle | null;
+
+    private _evtThumbnailUnset: EventHandle | null;
+
+    private _previousAssetType: string | null;
+
+    private _evtAdd: EventHandle | null;
+
+    private _value: number | AssetObserver | null;
+
+    renderChanges: boolean;
+
+    constructor(args: ElementArgs & AssetThumbnailArgs = {}) {
         super({ ...args, dom: 'span' });
 
         this.class.add(CLASS_ASSET_THUMB, CLASS_ASSET_THUMB_EMPTY);
@@ -84,7 +116,6 @@ class AssetThumbnail extends Element {
 
         this.renderChanges = args.renderChanges || false;
 
-
         this.on('change', () => {
             if (this.renderChanges) {
                 this.flash();
@@ -103,7 +134,7 @@ class AssetThumbnail extends Element {
         });
     }
 
-    _enableFontIcons(asset) {
+    _enableFontIcons(asset: Observer) {
         this._previousAssetType = `type-${asset.get('type')}`;
         this.class.add(CLASS_ASSET_PREFIX);
         this.class.add(this._previousAssetType);
@@ -121,7 +152,7 @@ class AssetThumbnail extends Element {
         }
     }
 
-    _showImageThumbnail(asset) {
+    _showImageThumbnail(asset: Observer | null) {
         this._destroyCanvas();
         this._createImage();
 
@@ -131,10 +162,10 @@ class AssetThumbnail extends Element {
         if (asset && asset.has('thumbnails.m')) {
             src = asset.get('thumbnails.m');
             if (!src.startsWith('data:image/png;base64')) {
-                src = buildQueryUrl(config.url.home + src, { t: asset.get('file.hash') });
+                src = buildQueryUrl(src, { t: asset.get('file.hash') });
             }
         } else if (!asset) {
-            src = `${config.url.home}/editor/scene/img/asset-placeholder-texture.png`;
+            src = `${config.url.frontend}static/img/asset-placeholder-texture.svg`;
         }
 
         if (src) {
@@ -150,11 +181,9 @@ class AssetThumbnail extends Element {
      * create a new canvas and render a thumbnail, otherwise an exception will be raised because we
      * will be trying to create a canvas with 0 width / height.
      *
-     * @param {Observer} asset - The asset to render.
-     *
-     * @private
+     * @param asset - The asset to render.
      */
-    _renderCanvasThumbnailWhenReady(asset) {
+    private _renderCanvasThumbnailWhenReady(asset: Observer) {
         this._canvasDirty = true;
 
         if (this._renderCanvasTimeout) {
@@ -169,7 +198,7 @@ class AssetThumbnail extends Element {
             return;
         }
 
-        if (!this._canvasWidth && !this.width || !this._canvasHeight && !this.height) {
+        if ((!this._canvasWidth && !this.width) || (!this._canvasHeight && !this.height)) {
             this._renderCanvasTimeout = setTimeout(() => {
                 this._renderCanvasThumbnailWhenReady(asset);
             });
@@ -179,7 +208,7 @@ class AssetThumbnail extends Element {
         this._renderCanvasThumbnail(asset);
     }
 
-    _renderCanvasThumbnail(asset) {
+    _renderCanvasThumbnail(asset: Observer) {
         if (this._renderCanvasTimeout) {
             clearTimeout(this._renderCanvasTimeout);
             this._renderCanvasTimeout = null;
@@ -200,7 +229,10 @@ class AssetThumbnail extends Element {
                 this._canvasRenderer = new CubemapThumbnailRenderer(asset, this._domCanvas, this._assets);
                 break;
             case 'font':
-                this._canvasRenderer = new FontThumbnailRenderer(asset, this._domCanvas);
+                // keep the placeholder until the font has drawn, or for good if it can't
+                this._canvasRenderer = new FontThumbnailRenderer(asset, this._domCanvas, (drawn) => {
+                    this.class.toggle(CLASS_ASSET_THUMB_FONT_PENDING, !drawn);
+                });
                 break;
             case 'material':
                 this._canvasRenderer = new MaterialThumbnailRenderer(asset, this._domCanvas, this._sceneSettings);
@@ -214,8 +246,10 @@ class AssetThumbnail extends Element {
             case 'render':
                 this._canvasRenderer = new RenderThumbnailRenderer(asset, this._domCanvas);
                 break;
+            case 'template':
+                this._canvasRenderer = new TemplateThumbnailRenderer(asset, this._domCanvas);
+                break;
         }
-
 
         this._canvasRenderer.queueRender();
 
@@ -277,6 +311,8 @@ class AssetThumbnail extends Element {
             this._renderCanvasTimeout = null;
         }
 
+        this.class.remove(CLASS_ASSET_THUMB_FONT_PENDING);
+
         if (!this._domCanvas) {
             return;
         }
@@ -284,7 +320,7 @@ class AssetThumbnail extends Element {
         this._domCanvas = null;
     }
 
-    _updateValue(value) {
+    _updateValue(value: any) {
         this.class.remove(CLASS_MULTIPLE_VALUES);
 
         if (this._value === value) {
@@ -304,7 +340,7 @@ class AssetThumbnail extends Element {
         return true;
     }
 
-    _onChange(value) {
+    _onChange(value: number | Observer | null) {
         if (this._evtThumbnailSet) {
             this._evtThumbnailSet.unbind();
             this._evtThumbnailSet = null;
@@ -347,8 +383,8 @@ class AssetThumbnail extends Element {
             this.class.add(CLASS_ASSET_THUMB_MISSING);
             this._showImageThumbnail(null);
 
-            const id = (value instanceof Observer ? value.get('id') : value);
-            this._evtAdd = this._assets.once(`add[${id}]`, (asset) => {
+            const id = value instanceof Observer ? value.get('id') : value;
+            this._evtAdd = this._assets.once(`add[${id}]`, (asset: Observer) => {
                 this._onChange(asset);
             });
 
@@ -356,6 +392,7 @@ class AssetThumbnail extends Element {
         }
 
         if (this._shouldRenderCanvasThumbnailForAsset(asset)) {
+            this.class.toggle(CLASS_ASSET_THUMB_FONT_PENDING, asset.get('type') === 'font');
             this._renderCanvasThumbnailWhenReady(asset);
         } else {
             this._showImageThumbnail(asset);
@@ -369,11 +406,11 @@ class AssetThumbnail extends Element {
         }
     }
 
-    _getAsset(value) {
+    _getAsset(value: any) {
         return value instanceof Observer ? value : this._assets.get(value);
     }
 
-    _shouldRenderCanvasThumbnailForAsset(asset) {
+    _shouldRenderCanvasThumbnailForAsset(asset: Observer | null) {
         return asset && !asset.get('source') && CANVAS_TYPES[asset.get('type')];
     }
 
@@ -410,7 +447,7 @@ class AssetThumbnail extends Element {
         super.destroy();
     }
 
-    set value(value) {
+    set value(value: number | null) {
         const changed = this._updateValue(value);
 
         if (changed && this._binding) {
@@ -425,7 +462,7 @@ class AssetThumbnail extends Element {
         return this._value;
     }
 
-    set values(values) {
+    set values(values: (number | null)[]) {
         let different = false;
         const value = values[0];
         for (let i = 1; i < values.length; i++) {

@@ -1,3 +1,5 @@
+import type { Observer } from '@playcanvas/observer';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
     if (!app) {
@@ -5,7 +7,7 @@ editor.once('load', () => {
     } // webgl not available
 
     // entities awaiting parent
-    const awaitingParent = { };
+    const awaitingParent = {};
 
     // queue for hierarchy resync
     let awaitingResyncHierarchy = false;
@@ -17,23 +19,19 @@ editor.once('load', () => {
         app.root.syncHierarchy();
     };
 
-    const createEntity = function (obj) {
+    const createEntity = function (obj: Observer) {
         const entity = new pc.Entity(obj.get('name'));
 
-        entity.setGuid(obj.get('resource_id'));
+        entity.guid = obj.get('resource_id');
         entity.setLocalPosition(obj.get('position.0'), obj.get('position.1'), obj.get('position.2'));
         entity.setLocalEulerAngles(obj.get('rotation.0'), obj.get('rotation.1'), obj.get('rotation.2'));
         entity.setLocalScale(obj.get('scale.0'), obj.get('scale.1'), obj.get('scale.2'));
-        entity._enabled = obj.has('enabled') ? obj.get('enabled') : true;
-
-        if (obj.has('labels')) {
-            obj.get('labels').forEach((label) => {
-                entity.addLabel(label);
-            });
-        }
+        const observerEnabled = obj.has('enabled') ? obj.get('enabled') : true;
+        const viewportHidden = editor.call('entities:visibility:isHidden', obj.get('resource_id'));
+        entity._enabled = observerEnabled && !viewportHidden;
 
         if (obj.has('tags')) {
-            obj.get('tags').forEach((tag) => {
+            obj.get('tags').forEach((tag: string) => {
                 entity.tags.add(tag);
             });
         }
@@ -43,21 +41,14 @@ editor.once('load', () => {
         return entity;
     };
 
-    const processEntity = function (obj) {
+    const createEntityHierarchy = function (obj: Observer) {
         // create entity
         const entity = createEntity(obj);
-
-        // add components
-        const components = obj.json().components;
-        for (const key in components) {
-            app.systems[key].addComponent(entity, components[key]);
-        }
 
         // parenting
         if (!obj.get('parent')) {
             // root
             app.root.addChild(entity);
-
         } else {
             // get parent
             let parent = editor.call('entities:get', obj.get('parent'));
@@ -91,6 +82,16 @@ editor.once('load', () => {
             delete awaitingParent[obj.get('resource_id')];
         }
 
+        return entity;
+    };
+
+    const addEntityComponents = function (entity: pc.Entity, obj: Observer) {
+        // add components
+        const components = obj.json().components;
+        for (const key in components) {
+            app.systems[key].addComponent(entity, components[key]);
+        }
+
         // queue resync hierarchy
         // done on timeout to allow bulk entity creation
         // without sync after each entity
@@ -98,18 +99,44 @@ editor.once('load', () => {
             awaitingResyncHierarchy = true;
             setTimeout(resyncHierarchy, 0);
         }
-
-        return entity;
     };
 
-    editor.on('entities:add', (obj) => {
+    // Pending entities awaiting component creation
+    // This batching ensures all entities are created before components are added,
+    // allowing GUID references (like rootBone) to resolve correctly
+    const pendingEntities = [];
+    let awaitingComponentCreation = false;
+
+    const processPendingComponents = function () {
+        awaitingComponentCreation = false;
+
+        // Process all pending entities - add components now that all entities exist
+        for (let i = 0; i < pendingEntities.length; i++) {
+            const pending = pendingEntities[i];
+            addEntityComponents(pending.entity, pending.obj);
+        }
+        pendingEntities.length = 0;
+    };
+
+    editor.on('entities:add', (obj: Observer) => {
         const sceneLoading = editor.call('isLoadingScene');
         if (!app.root.findByGuid(obj.get('resource_id')) && !sceneLoading) {
             // create entity if it does not exist and all initial entities have loaded
-            processEntity(obj);
+            const entity = createEntityHierarchy(obj);
+
+            // Queue entity for component creation
+            pendingEntities.push({ entity: entity, obj: obj });
+
+            // Defer component creation to allow batch entity creation
+            // This ensures all entities exist before components are added,
+            // which allows GUID references (e.g., rootBone) to resolve correctly
+            if (!awaitingComponentCreation) {
+                awaitingComponentCreation = true;
+                setTimeout(processPendingComponents, 0);
+            }
         }
 
-        const resetPhysics = function (entity) {
+        const resetPhysics = function (entity: pc.Entity) {
             const pos = obj.get('position');
             const rot = obj.get('rotation');
             const scale = obj.get('scale');
@@ -139,7 +166,7 @@ editor.once('load', () => {
         };
 
         // subscribe to changes
-        obj.on('*:set', (path, value) => {
+        obj.on('*:set', (path: string, value: unknown) => {
             const entity = app.root.findByGuid(obj.get('resource_id'));
             if (!entity) {
                 return;
@@ -147,19 +174,15 @@ editor.once('load', () => {
 
             if (path === 'name') {
                 entity.name = obj.get('name');
-
             } else if (path.startsWith('position')) {
                 resetPhysics(entity);
-
             } else if (path.startsWith('rotation')) {
                 resetPhysics(entity);
-
             } else if (path.startsWith('scale')) {
                 resetPhysics(entity);
-
             } else if (path.startsWith('enabled')) {
-                entity.enabled = obj.get('enabled');
-
+                const hidden = editor.call('entities:visibility:isHidden', obj.get('resource_id'));
+                entity.enabled = obj.get('enabled') && !hidden;
             } else if (path.startsWith('parent')) {
                 const parent = editor.call('entities:get', obj.get('parent'));
                 if (parent && parent.entity && entity.parent !== parent.entity) {
@@ -185,21 +208,21 @@ editor.once('load', () => {
             }
         });
 
-        obj.on('tags:insert', (value) => {
+        obj.on('tags:insert', (value: string) => {
             const entity = app.root.findByGuid(obj.get('resource_id'));
             if (entity) {
                 entity.tags.add(value);
             }
         });
 
-        obj.on('tags:remove', (value) => {
+        obj.on('tags:remove', (value: string) => {
             const entity = app.root.findByGuid(obj.get('resource_id'));
             if (entity) {
                 entity.tags.remove(value);
             }
         });
 
-        const reparent = function (child, index) {
+        const reparent = function (child: Observer, index: number) {
             let childEntity = editor.call('entities:get', child);
             if (!childEntity) {
                 return;
@@ -235,7 +258,7 @@ editor.once('load', () => {
         obj.on('children:move', reparent);
     });
 
-    editor.on('entities:remove', (obj) => {
+    editor.on('entities:remove', (obj: Observer) => {
         const entity = app.root.findByGuid(obj.get('resource_id'));
         if (entity) {
             entity.destroy();

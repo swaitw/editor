@@ -1,7 +1,9 @@
+import type { ContainerArgs, Element } from '@playcanvas/pcui';
 import { Container } from '@playcanvas/pcui';
 
-import { DropTarget } from './element-drop-target.ts';
-import { CLASS_HIDDEN } from '../constants.ts';
+import { CLASS_HIDDEN } from '../constants';
+
+import { DropTarget } from './element-drop-target';
 
 const CLASS_DROP_MANAGER = 'pcui-dropmanager';
 const CLASS_DROP_MANAGER_WALL = `${CLASS_DROP_MANAGER}-wall`;
@@ -15,18 +17,37 @@ const CLASS_DROP_MANAGER_ACTIVE = `${CLASS_DROP_MANAGER}-active`;
 
 /**
  * Handles drag and drop.
- *
- * @property {boolean} active True when we are currently dragging
- * @property {string} dropType The type of data that is being dropped
- * @property {Any} dropData The data being dropped
  */
 class DropManager extends Container {
-    /**
-     * Creates a new DropManager.
-     *
-     * @param {object} args - The arguments.
-     */
-    constructor(args) {
+    private _domWallFull: HTMLDivElement;
+
+    private _domWallTop: HTMLDivElement;
+
+    private _domWallBottom: HTMLDivElement;
+
+    private _domWallLeft: HTMLDivElement;
+
+    private _domWallRight: HTMLDivElement;
+
+    private _domEventDragEnter: (evt: DragEvent) => void;
+
+    private _domEventDragOver: (evt: DragEvent) => void;
+
+    private _domEventDragLeave: (evt: DragEvent) => void;
+
+    private _domEventDrop: (evt: DragEvent) => void;
+
+    private _domEventMouseUp: (evt: MouseEvent) => void;
+
+    private _active: boolean;
+
+    private _dragEventCounter: number;
+
+    private _dropType: string;
+
+    private _dropData: any;
+
+    constructor(args: ContainerArgs = {}) {
         super(args);
 
         this.class.add(CLASS_DROP_MANAGER);
@@ -73,7 +94,7 @@ class DropManager extends Container {
         this.on('disable', () => {
             this.active = false;
         });
-        this.on('readOnly', (readOnly) => {
+        this.on('readOnly', (readOnly: boolean) => {
             if (!readOnly) {
                 this.active = false;
             }
@@ -133,7 +154,6 @@ class DropManager extends Container {
             dropTarget.hidden = !dropTarget.onFilter(this.dropType, this.dropData);
 
             if (!dropTarget.hidden && dropTarget.hole) {
-
                 const rect = dropTarget.rect;
                 if (top > rect.top) {
                     top = rect.top;
@@ -172,7 +192,6 @@ class DropManager extends Container {
             }
         }
 
-
         this.emit('activate');
     }
 
@@ -199,14 +218,29 @@ class DropManager extends Container {
         this.emit('deactivate');
     }
 
-    _onDragEnter(evt) {
+    /**
+     * Returns true if the drag event contains valid drop data.
+     * Text selection drags have types like 'text/plain' but not 'Files'.
+     *
+     * @param evt - The drag event to validate.
+     * @returns True if the drag contains valid data for the current dropType.
+     */
+    _isValidDrag(evt: DragEvent) {
+        if (this._dropType === 'files') {
+            const types = evt.dataTransfer?.types;
+            return types && Array.from(types).includes('Files');
+        }
+        return true;
+    }
+
+    _onDragEnter(evt: DragEvent) {
         if (!this.enabled) {
             return;
         }
 
         evt.preventDefault();
 
-        if (this.readOnly) {
+        if (this.readOnly || !this._isValidDrag(evt)) {
             return;
         }
 
@@ -214,14 +248,14 @@ class DropManager extends Container {
         this.active = true;
     }
 
-    _onDragOver(evt) {
+    _onDragOver(evt: DragEvent) {
         if (!this.enabled) {
             return;
         }
 
         evt.preventDefault();
 
-        if (this.readOnly) {
+        if (this.readOnly || !this._isValidDrag(evt)) {
             return;
         }
 
@@ -230,7 +264,7 @@ class DropManager extends Container {
         this.active = true;
     }
 
-    _onDragLeave(evt) {
+    _onDragLeave(evt: DragEvent) {
         if (!this.enabled) {
             return;
         }
@@ -249,7 +283,7 @@ class DropManager extends Container {
         }
     }
 
-    _onMouseUp(evt) {
+    _onMouseUp(evt: MouseEvent) {
         if (!this.enabled) {
             return;
         }
@@ -260,7 +294,7 @@ class DropManager extends Container {
         this.active = false;
     }
 
-    _onDrop(evt) {
+    _onDrop(evt: DragEvent) {
         if (!this.enabled) {
             return;
         }
@@ -275,7 +309,7 @@ class DropManager extends Container {
         this.active = false;
     }
 
-    _onAppendChild(element) {
+    _onAppendChild(element: Element) {
         super._onAppendChild(element);
         if (!(element instanceof DropTarget)) {
             return;
@@ -285,7 +319,7 @@ class DropManager extends Container {
         element.hidden = true;
     }
 
-    _onRemoveChild(element) {
+    _onRemoveChild(element: Element) {
         super._onRemoveChild(element);
         if (!(element instanceof DropTarget)) {
             return;
@@ -294,10 +328,11 @@ class DropManager extends Container {
         element.dropManager = null;
     }
 
-    getDropData(evt) {
+    getDropData(evt: Event) {
         let data = this.dropData;
-        if (this.dropType === 'files' && evt.dataTransfer && evt.dataTransfer.files) {
-            data = evt.dataTransfer.files;
+        const dragEvt = evt as DragEvent;
+        if (this.dropType === 'files' && dragEvt.dataTransfer && dragEvt.dataTransfer.files) {
+            data = dragEvt.dataTransfer.files;
         }
 
         return data;
@@ -311,12 +346,12 @@ class DropManager extends Container {
         window.removeEventListener('dragover', this._domEventDragOver);
         window.removeEventListener('dragleave', this._domEventDragLeave);
         window.removeEventListener('drop', this._domEventDrop);
-        window.removeEventListener('mouesup', this._domEventMouseUp);
+        window.removeEventListener('mouseup', this._domEventMouseUp);
 
         super.destroy();
     }
 
-    set active(value) {
+    set active(value: boolean) {
         if (this._active === value) {
             return;
         }
@@ -332,7 +367,7 @@ class DropManager extends Container {
         return this._active;
     }
 
-    set dropType(value) {
+    set dropType(value: string | null) {
         if (this._dropType === value) {
             return;
         }
@@ -344,7 +379,7 @@ class DropManager extends Container {
         return this._dropType;
     }
 
-    set dropData(value) {
+    set dropData(value: any) {
         if (this._dropData === value) {
             return;
         }

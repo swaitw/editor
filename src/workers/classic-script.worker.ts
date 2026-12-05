@@ -1,15 +1,15 @@
 self.window = self;
 self.global = self;
 
-onmessage = (evt) => {
-    const { url, engine } = evt.data ?? {};
+onmessage = (evt: MessageEvent) => {
+    const { engine, script } = evt.data ?? {};
 
-    // import engine
-    importScripts(engine);
+    // run engine + user code from source text via blob: urls, never a network url
+    importScripts(URL.createObjectURL(new Blob([engine], { type: 'text/javascript' })));
 
     const __results = {
         scriptsInvalid: [],
-        scripts: { },
+        scripts: {},
         loading: false
     };
 
@@ -21,7 +21,7 @@ onmessage = (evt) => {
     };
 
     // implement pc.createScript
-    pc.createScript = function (name, app, script) {
+    pc.createScript = function (name: string | undefined, app: unknown, script: unknown) {
         let valid = true;
 
         if (script) {
@@ -58,13 +58,15 @@ onmessage = (evt) => {
             }
         }
 
-        const obj = { };
-        obj[name] = function () { };
+        const obj = {};
+        obj[name] = function () {
+            /* placeholder constructor for validation only */
+        };
 
         // name
         obj[name].name = name;
 
-        function validateEnum(args) {
+        function validateEnum(args: { enum: unknown[]; type: string }) {
             if (!(args.enum instanceof Array)) {
                 return 'must be an array';
             }
@@ -72,29 +74,33 @@ onmessage = (evt) => {
                 return 'can be used only with boolean, string or number';
             }
 
-            const enumIndex = { };
+            const enumIndex = {};
 
             for (let i = 0; i < args.enum.length; i++) {
-                if (typeof args.enum[i] !== 'object' || args.enum[i] instanceof Array) {
+                const entry = args.enum[i];
+                if (typeof entry !== 'object' || entry instanceof Array) {
                     return 'option must be an object';
                 }
-                if (Object.keys(args.enum[i]).length !== 1) {
+                if (Object.keys(entry).length !== 1) {
                     return 'option must have one key';
                 }
-                if (args.type === 'number' && typeof parseInt(args.enum[i][Object.keys(args.enum[i])[0]], 10) !== 'number') {
+                if (args.type === 'number' && typeof parseInt(entry[Object.keys(entry)[0]], 10) !== 'number') {
                     return 'option value must be a number';
                 }
-                if (args.type === 'string' && typeof (args.enum[i][Object.keys(args.enum[i])[0]]) !== 'string') {
+                if (args.type === 'string' && typeof entry[Object.keys(entry)[0]] !== 'string') {
                     return 'option value must be a string';
                 }
-                if (args.type === 'boolean' && typeof (args.enum[i][Object.keys(args.enum[i])[0]]) !== 'boolean') {
+                if (args.type === 'boolean' && typeof entry[Object.keys(entry)[0]] !== 'boolean') {
                     return 'option value must be a boolean';
                 }
-                if (['rgb', 'rgba', 'vec2', 'vec3', 'vec4'].indexOf(args.type) !== -1 && !(args.enum[i][Object.keys(args.enum[i])[0]] instanceof Array)) {
+                if (
+                    ['rgb', 'rgba', 'vec2', 'vec3', 'vec4'].indexOf(args.type) !== -1 &&
+                    !(entry[Object.keys(entry)[0]] instanceof Array)
+                ) {
                     return 'option value must be an array';
                 }
 
-                const key = Object.keys(args.enum[i])[0];
+                const key = Object.keys(entry)[0];
 
                 if (key.indexOf('.') !== -1) {
                     return `invalid enum name \`${key}\` - enum names cannot contain dots`;
@@ -108,7 +114,7 @@ onmessage = (evt) => {
             }
         }
 
-        function validateDefaultValue(args) {
+        function validateDefaultValue(args: { array?: boolean; default: unknown; type: string; schema?: unknown[] }) {
             if (args.array) {
                 if (!(args.default instanceof Array)) {
                     return 'invalid default value - needs to be an array';
@@ -134,7 +140,7 @@ onmessage = (evt) => {
 
         // attributes
         obj[name].attributes = {
-            add: function (attr, args) {
+            add: function (attr: string, args: Record<string, unknown>) {
                 if (!valid) {
                     return;
                 }
@@ -168,7 +174,7 @@ onmessage = (evt) => {
                     return;
                 }
 
-                if (!args.hasOwnProperty('type')) {
+                if (!Object.prototype.hasOwnProperty.call(args, 'type')) {
                     script.attributesInvalid.push(`attribute \`${attr}\` args.type must be defined`);
                     return;
                 }
@@ -190,13 +196,16 @@ onmessage = (evt) => {
                         'vec3',
                         'vec4',
                         'json'
-                    ].indexOf(args.type) === -1) {
+                    ].indexOf(args.type) === -1
+                ) {
                     script.attributesInvalid.push(`attribute \`${attr}\` invalid type: ${args.type}`);
                     return;
                 }
 
                 if (args.type !== 'json' && args.schema) {
-                    script.attributesInvalid.push(`attribute \`${attr}\` invalid field \`schema\` for type ${args.type}`);
+                    script.attributesInvalid.push(
+                        `attribute \`${attr}\` invalid field \`schema\` for type ${args.type}`
+                    );
                     return;
                 }
 
@@ -222,58 +231,74 @@ onmessage = (evt) => {
                         }
 
                         if (schemaFields[name]) {
-                            script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: duplicate field name \`${name}\``);
+                            script.attributesInvalid.push(
+                                `attribute \`${attr}\` invalid schema: duplicate field name \`${name}\``
+                            );
                             return;
                         }
 
                         schemaFields[name] = true;
 
                         if (!/^\w+$/.test(name)) {
-                            script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: field name \`${name}\` has invalid characters`);
+                            script.attributesInvalid.push(
+                                `attribute \`${attr}\` invalid schema: field name \`${name}\` has invalid characters`
+                            );
                             return;
                         }
 
-                        if (!field.hasOwnProperty('type')) {
-                            script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: field type must be defined`);
+                        if (!Object.prototype.hasOwnProperty.call(field, 'type')) {
+                            script.attributesInvalid.push(
+                                `attribute \`${attr}\` invalid schema: field type must be defined`
+                            );
                             return;
                         }
 
-                        if (['asset',
-                            'boolean',
-                            'curve',
-                            'entity',
-                            'number',
-                            'rgb',
-                            'rgba',
-                            'string',
-                            'vec2',
-                            'vec3',
-                            'vec4'].indexOf(field.type) === -1) {
-                            script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: field \`${name}\` has invalid type`);
+                        if (
+                            [
+                                'asset',
+                                'boolean',
+                                'curve',
+                                'entity',
+                                'number',
+                                'rgb',
+                                'rgba',
+                                'string',
+                                'vec2',
+                                'vec3',
+                                'vec4'
+                            ].indexOf(field.type) === -1
+                        ) {
+                            script.attributesInvalid.push(
+                                `attribute \`${attr}\` invalid schema: field \`${name}\` has invalid type`
+                            );
                             return;
                         }
 
                         // validate enum
-                        if (field.hasOwnProperty('enum')) {
+                        if (Object.prototype.hasOwnProperty.call(field, 'enum')) {
                             const err = validateEnum(field);
                             if (err) {
-                                script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: field \`${name}\` enum ${err}`);
+                                script.attributesInvalid.push(
+                                    `attribute \`${attr}\` invalid schema: field \`${name}\` enum ${err}`
+                                );
                                 return;
                             }
                         }
 
                         // validate default value
-                        if (field.hasOwnProperty('default')) {
+                        if (Object.prototype.hasOwnProperty.call(field, 'default')) {
                             const err = validateDefaultValue(field);
                             if (err) {
-                                script.attributesInvalid.push(`attribute \`${attr}\` invalid schema: field \`${name}\` ${err}`);
+                                script.attributesInvalid.push(
+                                    `attribute \`${attr}\` invalid schema: field \`${name}\` ${err}`
+                                );
                                 return;
                             }
                         }
                     }
                 }
 
-                if (args.hasOwnProperty('enum')) {
+                if (Object.prototype.hasOwnProperty.call(args, 'enum')) {
                     const err = validateEnum(args);
                     if (err) {
                         script.attributesInvalid.push(`attribute \`${attr}\` args.enum ${err}`);
@@ -282,7 +307,7 @@ onmessage = (evt) => {
                 }
 
                 // validate default value
-                if (args.hasOwnProperty('default')) {
+                if (Object.prototype.hasOwnProperty.call(args, 'default')) {
                     const err = validateDefaultValue(args);
                     if (err) {
                         script.attributesInvalid.push(`attribute \`${attr}\`: ${err}`);
@@ -301,69 +326,69 @@ onmessage = (evt) => {
         }
 
         defaultValidators = {
-            vec2: function (value) {
+            vec2: function (value: unknown) {
                 if (!(value instanceof Array) || value.length !== 2) {
                     return 'needs to be an array of 2 numbers';
                 }
                 return null;
             },
-            vec3: function (value) {
+            vec3: function (value: unknown) {
                 if (!(value instanceof Array) || value.length !== 3) {
                     return 'needs to be an array of 3 numbers';
                 }
                 return null;
             },
-            vec4: function (value) {
+            vec4: function (value: unknown) {
                 if (!(value instanceof Array) || value.length !== 4) {
                     return 'needs to be an array of 4 numbers';
                 }
                 return null;
             },
-            rgb: function (value) {
+            rgb: function (value: unknown) {
                 if (!(value instanceof Array) || value.length !== 3) {
                     return 'needs to be an array of 3 numbers';
                 }
                 return null;
             },
-            rgba: function (value) {
+            rgba: function (value: unknown) {
                 if (!(value instanceof Array) || value.length !== 4) {
                     return 'needs to be an array of 4 numbers';
                 }
                 return null;
             },
-            number: function (value) {
+            number: function (value: unknown) {
                 if (typeof value !== 'number') {
                     return 'needs to be a number';
                 }
                 return null;
             },
-            boolean: function (value) {
+            boolean: function (value: unknown) {
                 if (value !== true && value !== false) {
                     return 'needs to be a boolean';
                 }
                 return null;
             },
-            string: function (value) {
+            string: function (value: unknown) {
                 if (typeof value !== 'string') {
                     return 'needs to be a string';
                 }
                 return null;
             },
-            json: function (value, schema) {
+            json: function (value: unknown, schema: { name: string; type: string }[]) {
                 if (typeof value !== 'object') {
                     return 'needs to be valid JSON';
                 }
 
                 const schemaIndex = {};
                 for (let i = 0; i < schema.length; i++) {
-                    schemaIndex[schema[i].name] = schema[i];
+                    const field = schema[i];
+                    schemaIndex[field.name] = field;
 
                     // make sure all fields in the schema are in the value
-                    if (!value.hasOwnProperty(schema[i].name)) {
-                        return `missing field \`${schema[i].name}\` as defined in schema`;
+                    if (!Object.prototype.hasOwnProperty.call(value, field.name)) {
+                        return `missing field \`${field.name}\` as defined in schema`;
                     }
                 }
-
 
                 const keys = Object.keys(value);
                 // do not allow fields not in the schema
@@ -387,9 +412,9 @@ onmessage = (evt) => {
         };
 
         // extend
-        obj[name].extend = function (methods) {
+        obj[name].extend = function (methods: Record<string, unknown>) {
             for (const key in methods) {
-                if (!methods.hasOwnProperty(key)) {
+                if (!Object.prototype.hasOwnProperty.call(methods, key)) {
                     continue;
                 }
 
@@ -402,7 +427,7 @@ onmessage = (evt) => {
             __results.scripts[name] = {
                 attributesInvalid: [],
                 attributesOrder: [],
-                attributes: { }
+                attributes: {}
             };
         }
 
@@ -410,7 +435,7 @@ onmessage = (evt) => {
     };
 
     // implement pc.registerScript
-    pc.registerScript = function (script, name, app) {
+    pc.registerScript = function (script: unknown, name: string, app: unknown) {
         if (typeof script === 'function' && script.prototype instanceof pc.ScriptType) {
             name = name || script.__name || pc.ScriptType.__getScriptName(script);
         }
@@ -421,12 +446,13 @@ onmessage = (evt) => {
     // override ScriptAttributes#add to throw an error
     // which will happen if users try to call this method before calling
     // registerScript
-    pc.ScriptAttributes.prototype.add = function (name) {
-        __results.scriptsInvalid.push(`script \`${this.scriptType.name}\` you have to call pc.registerScript or pc.createScript before declaring script attributes.`);
+    pc.ScriptAttributes.prototype.add = function (name: string) {
+        __results.scriptsInvalid.push(
+            `script \`${this.scriptType.name}\` you have to call pc.registerScript or pc.createScript before declaring script attributes.`
+        );
     };
 
-    // import script
-    importScripts(url);
+    importScripts(URL.createObjectURL(new Blob([script], { type: 'text/javascript' })));
 
     // send results back
     postMessage(__results);

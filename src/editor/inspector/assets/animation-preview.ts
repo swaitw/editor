@@ -1,17 +1,32 @@
+import type { Observer } from '@playcanvas/observer';
 import { Panel } from '@playcanvas/pcui';
+import type { AnimTrack, AppBase, Asset, Template } from 'playcanvas';
+import { Entity } from 'playcanvas';
 
-import { AnimViewer } from './anim-viewer.ts';
-import { AssetInspectorPreviewBase } from './asset-preview-base.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { AnimViewer } from '../../animstategraph/anim-viewer';
+import type { Attribute } from '../attribute.type';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { AssetInspectorPreviewBase } from './asset-preview-base';
 
 const CLASS_ROOT = 'pcui-asset-animation-inspector-preview';
 
 class AnimationAssetInspectorPreview extends AssetInspectorPreviewBase {
-    constructor(args) {
+    _app: AppBase;
+
+    _animViewer: AnimViewer;
+
+    _controlsContainer: Panel;
+
+    _attributesInspector: AttributesInspector;
+
+    _asset: Observer | null;
+
+    _animTrackAsset: Asset | null;
+
+    _endPreviewPanel: Panel;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.headerText = 'META';
         args.class = CLASS_ROOT;
@@ -32,14 +47,11 @@ class AnimationAssetInspectorPreview extends AssetInspectorPreviewBase {
             });
             const layoutAttributes = editor.call('layout.attributes');
             layoutAttributes.on('resize', () => {
-                this._animViewer._canvas.width = layoutAttributes.dom.offsetWidth - 8;
+                (this._animViewer as any)._canvas.width = layoutAttributes.dom.offsetWidth - 8;
             });
             this.append(this._controlsContainer);
 
-            /**
-             * @type {Attribute[]}
-             */
-            const ATTRIBUTES = [
+            const ATTRIBUTES: Attribute[] = [
                 {
                     label: 'Show Skeleton',
                     alias: 'showSkeleton',
@@ -104,7 +116,7 @@ class AnimationAssetInspectorPreview extends AssetInspectorPreviewBase {
         }, 50);
     }
 
-    createAssetPromise(asset) {
+    createAssetPromise(asset: Asset) {
         return new Promise((resolve) => {
             if (asset.loaded) {
                 resolve(true);
@@ -117,36 +129,45 @@ class AnimationAssetInspectorPreview extends AssetInspectorPreviewBase {
         });
     }
 
-    loadWithModel(modelAsset) {
-        const entity = new pc.Entity('entity');
+    loadWithModel(modelAsset: Asset) {
+        const entity = new Entity('entity');
         entity.addComponent('model', {
             type: 'asset'
         });
-        Promise.all([this._animTrackAsset, modelAsset].map((asset) => {
-            return this.createAssetPromise(asset);
-        })).then(() => {
+        Promise.all(
+            [this._animTrackAsset, modelAsset].map((asset) => {
+                return this.createAssetPromise(asset);
+            })
+        ).then(() => {
             entity.model.asset = modelAsset.id;
-            this._animViewer.loadView(this._animTrackAsset.resource, entity);
+            this._animViewer.loadView(this._animTrackAsset!.resource as AnimTrack, entity);
         });
     }
 
-    loadWithTemplate(templateAsset) {
-        Promise.all([this._animTrackAsset, templateAsset].map((asset) => {
-            return this.createAssetPromise(asset);
-        })).then(() => {
-            this._animViewer.loadView(this._animTrackAsset.resource, templateAsset.resource.instantiate());
+    loadWithTemplate(templateAsset: Asset) {
+        Promise.all(
+            [this._animTrackAsset, templateAsset].map((asset) => {
+                return this.createAssetPromise(asset);
+            })
+        ).then(() => {
+            this._animViewer.loadView(
+                this._animTrackAsset!.resource as AnimTrack,
+                (templateAsset.resource as Template).instantiate()
+            );
         });
     }
 
-    loadWithEntity(entity) {
-        Promise.all([this._animTrackAsset].map((asset) => {
-            return this.createAssetPromise(asset);
-        })).then(() => {
-            this._animViewer.loadView(this._animTrackAsset.resource, entity.clone());
+    loadWithEntity(entity: Entity) {
+        Promise.all(
+            [this._animTrackAsset].map((asset) => {
+                return this.createAssetPromise(asset);
+            })
+        ).then(() => {
+            this._animViewer.loadView(this._animTrackAsset!.resource as AnimTrack, entity.clone());
         });
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._asset = assets[0];
         const animTrackAsset = this._app.assets.get(this._asset.get('id'));
@@ -175,13 +196,18 @@ class AnimationAssetInspectorPreview extends AssetInspectorPreviewBase {
             return;
         }
 
-
         const sourceAssetId = this._asset.get('source_asset_id');
-        const modelAssetObserver = editor.api.globals.assets.findOne(a => a.get('source_asset_id') === sourceAssetId && a.get('type') === 'model');
-        const containerAssetObserver = editor.api.globals.assets.findOne(a => a.get('source_asset_id') === sourceAssetId && a.get('type') === 'container');
+        const modelAssetObserver = editor.api.globals.assets.findOne(
+            (a) => a.get('source_asset_id') === sourceAssetId && a.get('type') === 'model'
+        );
+        const containerAssetObserver = editor.api.globals.assets.findOne(
+            (a) => a.get('source_asset_id') === sourceAssetId && a.get('type') === 'container'
+        );
         let templateAssetObserver;
         if (containerAssetObserver) {
-            templateAssetObserver = editor.api.globals.assets.findOne(a => a.get('meta.containerAsset') === containerAssetObserver.get('id') && a.get('type') === 'template');
+            templateAssetObserver = editor.api.globals.assets.findOne(
+                (a) => a.get('meta.containerAsset') === containerAssetObserver.get('id') && a.get('type') === 'template'
+            );
         }
 
         if (modelAssetObserver) {

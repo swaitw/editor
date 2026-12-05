@@ -1,17 +1,27 @@
-import { InfoBox, Container, TreeView, TreeViewItem, BooleanInput, Menu, Button, Panel, BindingTwoWay } from '@playcanvas/pcui';
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import {
+    InfoBox,
+    Container,
+    TreeView,
+    TreeViewItem,
+    BooleanInput,
+    Menu,
+    Button,
+    Panel,
+    BindingTwoWay
+} from '@playcanvas/pcui';
+import type { Entity } from 'playcanvas';
 
-import { ComponentInspector } from './component.ts';
-import { AssetInput } from '../../../common/pcui/element/element-asset-input.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { AssetInput } from '@/common/pcui/element/element-asset-input';
+import type { EntityObserver } from '@/editor-api';
 
-/**
- * @import { Attribute, Divider } from '../attribute.type.d.ts'
- */
+import type { Attribute, Divider } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @type {(Attribute | Divider)[]}
- */
-const ATTRIBUTES = [
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
+
+const ATTRIBUTES: (Attribute | Divider)[] = [
     {
         label: 'Activate',
         path: 'components.anim.activate',
@@ -70,7 +80,25 @@ const CLASS_MASK_INSPECTOR_ADD_ALL_BUTTON = `${CLASS_MASK_INSPECTOR}-add-all-but
 const CLASS_MASK_INSPECTOR_REMOVE_ALL_BUTTON = `${CLASS_MASK_INSPECTOR}-remove-all-button`;
 
 class AnimComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _args: ComponentInspectorArgs;
+
+    _assets: ObserverList;
+
+    _stateGraphAssetId: number | null = null;
+
+    _stateGraphAsset: Observer | null = null;
+
+    _maskInspector: Container | null = null;
+
+    _contextMenus: Menu[] = [];
+
+    _maskEvts: EventHandle[] = [];
+
+    _normalizeWeightsMessage: InfoBox;
+
+    _layersContainer: Container;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'anim';
 
@@ -78,16 +106,6 @@ class AnimComponentInspector extends ComponentInspector {
 
         this._args = args;
         this._assets = args.assets;
-
-        this._stateGraphAssetId = null;
-        this._stateGraphAsset = null;
-        this._entities = null;
-
-        this._maskInspector = null;
-        this._contextMenus = [];
-
-        this._evts = [];
-        this._maskEvts = [];
 
         this._attributesInspector = new AttributesInspector({
             assets: args.assets,
@@ -101,19 +119,22 @@ class AnimComponentInspector extends ComponentInspector {
         this._normalizeWeightsMessage = new InfoBox({
             icon: 'E400',
             title: 'Normalize Weights Migration',
-            text: 'This anim component was created before the normalize weights option was introduced. To maintain the component\'s previous behaviour, normalize weights has been turned on. For more info click '
+            text: "This anim component was created before the normalize weights option was introduced. To maintain the component's previous behaviour, normalize weights has been turned on. For more info click "
         });
         this._normalizeWeightsMessage.hidden = true;
         const normalizeWeightsField = this._attributesInspector.getField('components.anim.normalizeWeights');
         normalizeWeightsField.parent.parent.appendAfter(this._normalizeWeightsMessage, normalizeWeightsField.parent);
         const normalizeWeightsLink = document.createElement('a');
-        normalizeWeightsLink.setAttribute('href', 'https://forum.playcanvas.com/t/anim-component-layer-blending-update/24557');
+        normalizeWeightsLink.setAttribute(
+            'href',
+            'https://forum.playcanvas.com/t/anim-component-layer-blending-update/24557'
+        );
         normalizeWeightsLink.setAttribute('target', '_blank');
         normalizeWeightsLink.innerText = 'here.';
         this._normalizeWeightsMessage.dom.children[1].appendChild(normalizeWeightsLink);
     }
 
-    _createMask(rootEntity) {
+    _createMask(rootEntity: Entity) {
         const mask = {};
 
         const addEntityAndChildPaths = (entity) => {
@@ -128,7 +149,7 @@ class AnimComponentInspector extends ComponentInspector {
         return mask;
     }
 
-    _addMaskInspector(layerId, layerName) {
+    _addMaskInspector(layerId: string, layerName: string) {
         const root = editor.call('layout.root');
 
         if (this._maskInspector) {
@@ -150,32 +171,56 @@ class AnimComponentInspector extends ComponentInspector {
         if (!masks) {
             masks = {};
         }
+        let rootEntity = entityObserver.entity;
+
+        if (rootEntity.anim.rootBone) {
+            rootEntity = rootEntity.anim.rootBone;
+        }
+
+        if (
+            rootEntity.model &&
+            rootEntity.model.enabled &&
+            rootEntity.model.model &&
+            rootEntity.model.type === 'asset'
+        ) {
+            rootEntity = rootEntity.model.model.graph;
+        }
+
+        const hierarchyMask = this._createMask(rootEntity);
+
         if (!masks[layerId]) {
-
-            let rootEntity = entityObserver.entity;
-
-            if (rootEntity.anim.rootBone) {
-                rootEntity = rootEntity.anim.rootBone;
-            }
-
-            if (rootEntity.model && rootEntity.model.enabled && rootEntity.model.model && rootEntity.model.type === 'asset') {
-                rootEntity = rootEntity.model.model.graph;
-            }
-
             masks[layerId] = {
-                mask: this._createMask(rootEntity)
+                mask: hierarchyMask
             };
 
             entityObserver.set('components.anim.masks', masks);
+        } else {
+            // add nodes added to the hierarchy since the mask was made, unticked (the same as being
+            // absent from it) so they show up and can be ticked
+            const missing = Object.keys(hierarchyMask).filter((path) => !masks[layerId].mask[path]);
+            if (missing.length) {
+                missing.forEach((path) => {
+                    masks[layerId].mask[path] = { value: false };
+                });
+                const history = entityObserver.history.enabled;
+                entityObserver.history.enabled = false;
+                entityObserver.set('components.anim.masks', masks);
+                entityObserver.history.enabled = history;
+            }
         }
 
         const mask = masks[layerId].mask;
 
         const createBooleanTreeViewItem = (name, path, args = {}) => {
-            const item = new TreeViewItem(Object.assign({
-                text: name,
-                class: CLASS_BOOLEAN_INPUT_ITEM
-            }, args));
+            const item = new TreeViewItem(
+                Object.assign(
+                    {
+                        text: name,
+                        class: CLASS_BOOLEAN_INPUT_ITEM
+                    },
+                    args
+                )
+            );
             item.path = path;
             const booleanInput = new BooleanInput({
                 value: entityObserver.get(`components.anim.masks.${layerId}.mask.${path}.value`)
@@ -219,15 +264,17 @@ class AnimComponentInspector extends ComponentInspector {
                 redo();
             });
 
-            this._maskEvts.push(entityObserver.on(`components.anim.masks.${layerId}.mask.${item.path}.value:set`, (value) => {
-                suppressChanges = true;
-                booleanInput.value = value;
-                suppressChanges = false;
-            }));
+            this._maskEvts.push(
+                entityObserver.on(`components.anim.masks.${layerId}.mask.${item.path}.value:set`, (value) => {
+                    suppressChanges = true;
+                    booleanInput.value = value;
+                    suppressChanges = false;
+                })
+            );
 
-            item._containerContents.prepend(booleanInput);
+            item.content.prepend(booleanInput);
             const contextMenuDom = new Container();
-            item._containerContents.append(contextMenuDom);
+            item.content.append(contextMenuDom);
 
             const updateItemAndChildren = (item, value) => {
                 entityObserver.set(`components.anim.masks.${layerId}.mask.${item.path}.value`, value);
@@ -412,11 +459,9 @@ class AnimComponentInspector extends ComponentInspector {
             addAllPathsButton.text = 'ADD ALL';
             removeAllPathsButton.text = 'REMOVE ALL';
             selectedItem = null;
-
         });
 
         const closeButton = new Button({
-            text: '',
             icon: 'E389',
             class: CLASS_MASK_INSPECTOR_CLOSE_BUTTON
         });
@@ -427,7 +472,6 @@ class AnimComponentInspector extends ComponentInspector {
 
         this._maskInspector.append(maskTreeView);
     }
-
 
     _clearMaskInspector() {
         if (this._maskInspector) {
@@ -442,8 +486,8 @@ class AnimComponentInspector extends ComponentInspector {
         }
         this._contextMenus.length = 0;
 
-        document.querySelector('#layout-attributes').ui.headerText = 'ENTITY';
-        this._maskEvts.forEach(e => e.unbind);
+        editor.call('layout.attributes').headerText = 'ENTITY';
+        this._maskEvts.forEach((e) => e.unbind());
         this._maskEvts.length = 0;
     }
 
@@ -478,7 +522,6 @@ class AnimComponentInspector extends ComponentInspector {
             });
             maskButtonsContainer.append(layerMaskButton);
             const deleteLayerMaskButton = new Button({
-                text: '',
                 icon: 'E289',
                 class: CLASS_DELETE_MASK_BUTTON
             });
@@ -488,12 +531,16 @@ class AnimComponentInspector extends ComponentInspector {
             deleteLayerMaskButton.hidden = !this._entities[0].get(`components.anim.masks.${layerId}.mask`);
             maskButtonsContainer.append(deleteLayerMaskButton);
 
-            this._evts.push(this._entities[0].on('*:set', (path) => {
-                if (path.indexOf('components.anim.masks') === 0) {
-                    layerMaskButton.text = this._entities[0].get(`components.anim.masks.${layerId}.mask`) ? 'EDIT MASK' : 'CREATE MASK';
-                    deleteLayerMaskButton.hidden = !this._entities[0].get(`components.anim.masks.${layerId}.mask`);
-                }
-            }));
+            this._entityEvents.push(
+                this._entities[0].on('*:set', (path) => {
+                    if (path.indexOf('components.anim.masks') === 0) {
+                        layerMaskButton.text = this._entities[0].get(`components.anim.masks.${layerId}.mask`)
+                            ? 'EDIT MASK'
+                            : 'CREATE MASK';
+                        deleteLayerMaskButton.hidden = !this._entities[0].get(`components.anim.masks.${layerId}.mask`);
+                    }
+                })
+            );
 
             layer.states.forEach((stateId) => {
                 const state = stateGraph.get(`data.states.${stateId}`);
@@ -533,7 +580,10 @@ class AnimComponentInspector extends ComponentInspector {
                         headerText: state.name
                     });
                     statePanel.content.append(stateAsset);
-                    stateAsset.link(this._entities, `components.anim.animationAssets.${layer.name}:${state.name}.asset`);
+                    stateAsset.link(
+                        this._entities,
+                        `components.anim.animationAssets.${layer.name}:${state.name}.asset`
+                    );
                     layerPanel.append(statePanel);
                 }
             });
@@ -548,11 +598,8 @@ class AnimComponentInspector extends ComponentInspector {
         }
     }
 
-    link(entities) {
-        this.unlink();
+    link(entities: EntityObserver[]) {
         super.link(entities);
-        this._entities = entities;
-        this._attributesInspector.link(entities);
 
         const stateGraphAssetField = this._attributesInspector.getField('stateGraphAsset');
         // handle multiselect
@@ -567,72 +614,80 @@ class AnimComponentInspector extends ComponentInspector {
 
         // update state graph asset id and animationAssets when state graph asset is changed by the user
         let suppressStateGraphAssetFieldChanges = false;
-        this._entityEvents.push(stateGraphAssetField.on('change', (value) => {
-            if (suppressStateGraphAssetFieldChanges) {
-                return;
-            }
-            const prevStateGraphAssetId = this._entities[0].get('components.anim.stateGraphAsset');
-            const prevAnimAssets = this._entities[0].get('components.anim.animationAssets');
-            const undo = () => {
-                suppressStateGraphAssetFieldChanges = true;
-                stateGraphAssetField.value = prevStateGraphAssetId;
-                suppressStateGraphAssetFieldChanges = false;
-                const prevHistoryEnabled = this._entities[0].history.enabled;
-                this._entities[0].history.enabled = false;
-                this._entities[0].set('components.anim.stateGraphAsset', prevStateGraphAssetId);
-                // when undoing a clear of the state graph, restore the previous animation assets
-                if (!value) {
-                    this._entities[0].set('components.anim.animationAssets', prevAnimAssets);
+        this._entityEvents.push(
+            stateGraphAssetField.on('change', (value) => {
+                if (suppressStateGraphAssetFieldChanges) {
+                    return;
                 }
-                this._entities[0].history.enabled = prevHistoryEnabled;
-                this._addAnimationAssetSlots();
-            };
-            const redo = () => {
-                suppressStateGraphAssetFieldChanges = true;
-                stateGraphAssetField.value = value;
-                suppressStateGraphAssetFieldChanges = false;
-                const prevHistoryEnabled = this._entities[0].history.enabled;
-                this._entities[0].history.enabled = false;
-                this._entities[0].set('components.anim.stateGraphAsset', value);
-                // when clearing the state graph, remove all animation assets
-                if (!value) {
-                    this._entities[0].set('components.anim.animationAssets', {});
-                }
-                this._entities[0].history.enabled = prevHistoryEnabled;
-                this._addAnimationAssetSlots();
-            };
-            this._history.add({
-                name: 'change stateGraphAsset',
-                undo: undo,
-                redo: redo
-            });
-            redo();
-        }));
+                const prevStateGraphAssetId = this._entities[0].get('components.anim.stateGraphAsset');
+                const prevAnimAssets = this._entities[0].get('components.anim.animationAssets');
+                const undo = () => {
+                    suppressStateGraphAssetFieldChanges = true;
+                    stateGraphAssetField.value = prevStateGraphAssetId;
+                    suppressStateGraphAssetFieldChanges = false;
+                    const prevHistoryEnabled = this._entities[0].history.enabled;
+                    this._entities[0].history.enabled = false;
+                    this._entities[0].set('components.anim.stateGraphAsset', prevStateGraphAssetId);
+                    // when undoing a clear of the state graph, restore the previous animation assets
+                    if (!value) {
+                        this._entities[0].set('components.anim.animationAssets', prevAnimAssets);
+                    }
+                    this._entities[0].history.enabled = prevHistoryEnabled;
+                    this._addAnimationAssetSlots();
+                };
+                const redo = () => {
+                    suppressStateGraphAssetFieldChanges = true;
+                    stateGraphAssetField.value = value;
+                    suppressStateGraphAssetFieldChanges = false;
+                    const prevHistoryEnabled = this._entities[0].history.enabled;
+                    this._entities[0].history.enabled = false;
+                    this._entities[0].set('components.anim.stateGraphAsset', value);
+                    // when clearing the state graph, remove all animation assets
+                    if (!value) {
+                        this._entities[0].set('components.anim.animationAssets', {});
+                    }
+                    this._entities[0].history.enabled = prevHistoryEnabled;
+                    this._addAnimationAssetSlots();
+                };
+                this._history.add({
+                    name: 'change stateGraphAsset',
+                    undo: undo,
+                    redo: redo
+                });
+                redo();
+            })
+        );
 
         if (this._stateGraphAssetId) {
             this._addAnimationAssetSlots();
         }
 
         // update the state graph asset input and display / hide the animation slots when an incoming change to the state graph asset is detected
-        this._entityEvents.push(this._entities[0].on('components.anim.stateGraphAsset:set', (value) => {
-            suppressStateGraphAssetFieldChanges = true;
-            stateGraphAssetField.value = value;
-            suppressStateGraphAssetFieldChanges = false;
-            this._stateGraphAssetId = this._entities[0].get('components.anim.stateGraphAsset');
-            if (this._stateGraphAssetId) {
-                this._addAnimationAssetSlots();
-            } else {
-                this._clearAnimationSlots();
-            }
-        }));
+        this._entityEvents.push(
+            this._entities[0].on('components.anim.stateGraphAsset:set', (value) => {
+                suppressStateGraphAssetFieldChanges = true;
+                stateGraphAssetField.value = value;
+                suppressStateGraphAssetFieldChanges = false;
+                this._stateGraphAssetId = this._entities[0].get('components.anim.stateGraphAsset');
+                if (this._stateGraphAssetId) {
+                    this._addAnimationAssetSlots();
+                } else {
+                    this._clearAnimationSlots();
+                }
+            })
+        );
 
         // normalize weights migration message
         if (window.sessionStorage.getItem(`${this._entities[0].get('resource_id')}:animNormalizeWeightsMessage`)) {
             this._normalizeWeightsMessage.hidden = false;
             const normalizeWeightsField = this._attributesInspector.getField('components.anim.normalizeWeights');
-            normalizeWeightsField.on('change', () => {
-                window.sessionStorage.removeItem(`${this._entities[0].get('resource_id')}:animNormalizeWeightsMessage`);
-            });
+            this._entityEvents.push(
+                normalizeWeightsField.on('change', () => {
+                    window.sessionStorage.removeItem(
+                        `${this._entities[0].get('resource_id')}:animNormalizeWeightsMessage`
+                    );
+                })
+            );
         } else {
             this._normalizeWeightsMessage.hidden = true;
         }
@@ -648,18 +703,8 @@ class AnimComponentInspector extends ComponentInspector {
 
     unlink() {
         super.unlink();
-        if (this._entities) {
-            this._entities = null;
-            this._stateGraphAssetId = null;
-            this._stateGraphAsset = null;
-            if (this._layersContainer) {
-                this.remove(this._layersContainer);
-            }
-            this._attributesInspector.unlink();
-        }
-        this._evts.forEach(e => e.unbind());
-        this._evts.length = 0;
-
+        this._stateGraphAssetId = null;
+        this._stateGraphAsset = null;
         this._clearAnimationSlots();
         this._clearMaskInspector();
     }

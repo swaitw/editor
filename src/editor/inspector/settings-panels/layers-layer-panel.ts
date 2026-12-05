@@ -1,21 +1,25 @@
-import { BaseSettingsPanel } from './base.ts';
-import { CLASS_ERROR } from '../../../common/pcui/constants.ts';
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
+import { TooltipHandle } from '@/common/tooltips';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+
+type LayerPanelArgs = {
+    layerKey: string;
+} & BaseSettingsPanelArgs;
 
 const CLASS_ROOT = 'layers-settings-panel';
 const CLASS_LAYER_PANEL = `${CLASS_ROOT}-layer-panel`;
 
-const htmlSymbols = ['\'', '\\', '/', '"', '<', '>', '&', '`', '='];
+const htmlSymbols = ["'", '\\', '/', '"', '<', '>', '&', '`', '='];
 
 /**
- * @param {object} args - The attribute args
- * @returns {Attribute[]} - The attributes
+ * @param args - The attribute args
+ * @returns - The attributes
  */
-const ATTRIBUTES = args => [
+const ATTRIBUTES = (args: { layerKey: string }): Attribute[] => [
     {
         observer: 'projectSettings',
         label: 'Name',
@@ -62,7 +66,9 @@ const ATTRIBUTES = args => [
 ];
 
 class LayersSettingsPanelLayerPanel extends BaseSettingsPanel {
-    constructor(args) {
+    layerKey: string;
+
+    constructor(args: LayerPanelArgs) {
         args = Object.assign({}, args);
         args.attributes = ATTRIBUTES(args);
         args.removable = true;
@@ -70,18 +76,12 @@ class LayersSettingsPanelLayerPanel extends BaseSettingsPanel {
 
         super(args);
 
-        this._args = args;
-        this._settings = args.settings;
-        this._projectSettings = args.projectSettings;
-        this._userSettings = args.userSettings;
-        this._sceneSettings = args.sceneSettings;
-
         this.class.add(CLASS_LAYER_PANEL);
 
         const fieldName = this._attributesInspector.getField(`layers.${this._args.layerKey}.name`);
         const nameChangeEvt = fieldName.on('change', (value) => {
             // do not allow html symbols
-            if (value === '' || htmlSymbols.some(symbol => value.includes(symbol))) {
+            if (value === '' || htmlSymbols.some((symbol) => value.includes(symbol))) {
                 fieldName.value = this.headerText;
                 fieldName.class.add(CLASS_ERROR);
             } else {
@@ -90,16 +90,16 @@ class LayersSettingsPanelLayerPanel extends BaseSettingsPanel {
             }
         });
 
-        this.disabled = args.layerKey < 1000;
+        this.enabled = args.layerKey >= 1000;
         const removeLayerEvt = this.on('click:remove', () => {
             this._removeLayer();
         });
 
         let deleteTooltip;
 
-        if (this.disabled) {
-            deleteTooltip = LegacyTooltip.attach({
-                target: this._btnRemove.element,
+        if (!this.enabled) {
+            deleteTooltip = TooltipHandle.attach({
+                target: this._btnRemove.dom,
                 text: 'You cannot delete a built-in layer',
                 align: 'bottom',
                 root: editor.call('layout.root')
@@ -155,14 +155,19 @@ class LayersSettingsPanelLayerPanel extends BaseSettingsPanel {
             const layerOrder = projectSettings.getRaw('layerOrder');
 
             for (let i = 0; i < prevSublayers.length; i++) {
-                const idx = prevSublayers[i].index;
-                const transparent = prevSublayers[i].transparent;
-                const enabled = prevSublayers[i].enabled;
-                projectSettings.insert('layerOrder', {
-                    layer: parseInt(this._args.layerKey, 10),
-                    transparent: transparent,
-                    enabled: enabled
-                }, Math.min(idx, layerOrder.length));
+                const prevSublayer = prevSublayers[i];
+                const idx = prevSublayer.index;
+                const transparent = prevSublayer.transparent;
+                const enabled = prevSublayer.enabled;
+                projectSettings.insert(
+                    'layerOrder',
+                    {
+                        layer: parseInt(this._args.layerKey, 10),
+                        transparent: transparent,
+                        enabled: enabled
+                    },
+                    Math.min(idx, layerOrder.length)
+                );
             }
 
             prevSublayers = [];
@@ -175,7 +180,8 @@ class LayersSettingsPanelLayerPanel extends BaseSettingsPanel {
             this._args.history.add({
                 name: 'delete layer',
                 undo,
-                redo
+                redo,
+                combine: false
             });
         }
 

@@ -1,10 +1,10 @@
-import { CodeBlockAssetInspector } from './code-block.ts';
+import { CodeBlockAssetInspector } from './code-block';
 
 class JsonAssetInspector extends CodeBlockAssetInspector {
-    constructor(args) {
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.assetType = 'json';
-        args.dataFormatter = data => JSON.stringify(data, null, 4);
+        args.dataFormatter = (data) => JSON.stringify(data, null, 4);
 
         super(args);
     }

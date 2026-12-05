@@ -1,17 +1,28 @@
-class Unwrap {
-    now = (!performance.now || !performance.timing) ? Date.now : () => performance.now();
+type Vec3 = { x: number; y: number; z: number };
+type Vec4 = { x: number; y: number; z: number; w: number };
 
-    progress = null;
+class Unwrap {
+    now = !performance.now || !performance.timing ? Date.now : () => performance.now();
+
+    progress: ((percent: number) => void) | null = null;
 
     cancel = false;
 
-    swap(arr, dest, src) {
+    resolution = 1024;
+
+    padding = 0;
+
+    paddingUv = 0;
+
+    fillHoles = false;
+
+    swap(arr: number[], dest: number, src: number) {
         const tmp = arr[dest];
         arr[dest] = arr[src];
         arr[src] = tmp;
     }
 
-    crossNormalize(p, q) {
+    crossNormalize(p: Vec3, q: Vec3) {
         let crossX = p.y * q.z - p.z * q.y;
         let crossY = p.z * q.x - p.x * q.z;
         let crossZ = p.x * q.y - p.y * q.x;
@@ -24,7 +35,17 @@ class Unwrap {
         return { x: crossX, y: crossY, z: crossZ };
     }
 
-    triNormal(ax, ay, az, bx, by, bz, cx, cy, cz) {
+    triNormal(
+        ax: number,
+        ay: number,
+        az: number,
+        bx: number,
+        by: number,
+        bz: number,
+        cx: number,
+        cy: number,
+        cz: number
+    ) {
         const px = ax - bx;
         const py = ay - by;
         const pz = az - bz;
@@ -45,7 +66,7 @@ class Unwrap {
         return { x: crossX, y: crossY, z: crossZ };
     }
 
-    cubeFaceFromNormal(n) {
+    cubeFaceFromNormal(n: Vec3) {
         const ax = Math.abs(n.x);
         const ay = Math.abs(n.y);
         const az = Math.abs(n.z);
@@ -55,13 +76,12 @@ class Unwrap {
             return n.y < 0 ? 2 : 3;
         }
         return n.z < 0 ? 4 : 5;
-
     }
 
     // (in/out) ib: index buffer
     // (in/out) positions: float3 vertex positions
     // return value: {append: indices of vertices, whose attributes to copy at the end, uv: generated overlapping UVs}
-    boxUnwrap(ib, positions) {
+    boxUnwrap(ib: number[], positions: number[]) {
         let vertCount = positions.length / 3;
         let p0x, p0y, p0z;
         let p1x, p1y, p1z;
@@ -111,17 +131,18 @@ class Unwrap {
         // var addVertsNew = [];
         for (face = 0; face < 6; face++) {
             for (face2 = face + 1; face2 < 6; face2++) {
-
                 for (i = 0; i < ibCube[face].length; i++) {
                     remapVertList = [];
                     for (let j = 0; j < ibCube[face2].length; j++) {
-                        if (ibCube[face][i] === ibCube[face2][j]) { // 2 verts in different faces are same - have to split
+                        if (ibCube[face][i] === ibCube[face2][j]) {
+                            // 2 verts in different faces are same - have to split
                             remapVertList.push(j);
                         }
                     }
                     if (remapVertList.length > 0) {
-                        for (let j = 0; j < remapVertList.length; j++) {
-                            ibCube[face2][remapVertList[j]] = vertCount;
+                        for (let i = 0; i < remapVertList.length; i++) {
+                            const remapVert = remapVertList[i];
+                            ibCube[face2][remapVert] = vertCount;
                         }
                         addVerts.push(ibCube[face][i]);
                         // addVertsNew.push( ibFaceStart[face] + i );
@@ -143,15 +164,21 @@ class Unwrap {
         // patch IB and generate UVs
         const UV = [];
         const cubeNormal = [
-            { x: -1, y: 0, z: 0 }, { x: 1, y: 0, z: 0 },
-            { x: 0, y: -1, z: 0 }, { x: 0, y: 1, z: 0 },
-            { x: 0, y: 0, z: -1 }, { x: 0, y: 0, z: 1 }
+            { x: -1, y: 0, z: 0 },
+            { x: 1, y: 0, z: 0 },
+            { x: 0, y: -1, z: 0 },
+            { x: 0, y: 1, z: 0 },
+            { x: 0, y: 0, z: -1 },
+            { x: 0, y: 0, z: 1 }
         ];
         let normal, tangent, binormal;
         let offset = 0;
         for (face = 0; face < 6; face++) {
             normal = cubeNormal[face];
-            tangent = this.crossNormalize(normal, Math.abs(normal.y) > 0.5 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 });
+            tangent = this.crossNormalize(
+                normal,
+                Math.abs(normal.y) > 0.5 ? { x: 1, y: 0, z: 0 } : { x: 0, y: 1, z: 0 }
+            );
             binormal = this.crossNormalize(normal, tangent);
             tangent = this.crossNormalize(normal, binormal);
 
@@ -171,11 +198,9 @@ class Unwrap {
         return { append: addVerts, uv: UV };
     }
 
-
     // (in/out) ib: index buffer
     // return value: array of triangle counts in each consequent chart
-    findCharts(ib) {
-
+    findCharts(ib: number[]) {
         let i, j, v0i, v0j;
         const charts = [];
         let ptr = 0;
@@ -190,7 +215,8 @@ class Unwrap {
             }
 
             for (j = ptr; j < ib.length; j++) {
-                if (ib[i] === ib[j]) { // same index in different triangle
+                if (ib[i] === ib[j]) {
+                    // same index in different triangle
                     v0j = Math.floor(j / 3) * 3;
 
                     // pack connected triangles together
@@ -222,8 +248,17 @@ class Unwrap {
         return charts;
     }
 
-
-    triangleArea(Ax, Ay, Az, Bx, By, Bz, Cx, Cy, Cz) {
+    triangleArea(
+        Ax: number,
+        Ay: number,
+        Az: number,
+        Bx: number,
+        By: number,
+        Bz: number,
+        Cx: number,
+        Cy: number,
+        Cz: number
+    ) {
         Bx -= Ax;
         By -= Ay;
         Bz -= Az;
@@ -239,13 +274,12 @@ class Unwrap {
         return 0.5 * Math.sqrt(cx * cx + cy * cy + cz * cz);
     }
 
-
     // (in) ib: index buffer
     // (in) charts: result of findCharts
     // (in) positions: float3 vertex positions
     // (in) uv: float2 vertex uvs
     // return value: {areas: array of chart world-space areas, areasT: array of chart UV-space areas, totalArea: total world-space area, aabbs: AABBs of charts}
-    calculateChartArea(ib, charts, positions, uv) {
+    calculateChartArea(ib: number[], charts: number[], positions: number[], uv: number[]) {
         let i, j, chartTris, tri, v0, v1, v2;
         let p0x, p0y, p0z;
         let p1x, p1y, p1z;
@@ -356,11 +390,28 @@ class Unwrap {
             totalAreaT += areaT;
             areasT.push(areaT);
         }
-        return { areas: areas, areasT: areasT, totalArea: totalArea, totalAreaT: totalAreaT, aabbs: aabbs };
+        return { areas: areas, areasT: areasT, totalArea: totalArea, totalAreaT: totalAreaT, aabbs: aabbs } as {
+            areas: number[];
+            areasT: number[];
+            totalArea: number;
+            totalAreaT: number;
+            aabbs: Vec4[];
+            usedArea?: number;
+            notFitted?: number;
+            maxWidth?: number;
+            maxHeight?: number;
+            minWidth?: number;
+        };
     }
 
-
-    normalizeCharts(ib, charts, areasObj, uv, aabbs, mult) {
+    normalizeCharts(
+        ib: number[],
+        charts: number[],
+        areasObj: { areas: number[]; areasT: number[]; totalArea: number; aabbs: Vec4[] },
+        uv: number[],
+        aabbs?: Vec4[],
+        _mult?: number
+    ) {
         let i, scale;
 
         const areas = areasObj.areas;
@@ -373,7 +424,6 @@ class Unwrap {
             const scaleNormalize = 1.0 / areasT[i];
             const scaleByArea = areas[i] / totalArea;
             scale = Math.sqrt(scaleNormalize * scaleByArea) * 0.8; // magic constant
-
 
             // var scaleNormalize2 = 1.0 / (aabbs[i].z * aabbs[i].w);
             // var scale2 = Math.sqrt(scaleNormalize2 * scaleByArea) * 0.8;
@@ -388,16 +438,24 @@ class Unwrap {
         return scales;
     }
 
-
-    fits(what, where) {
-        return (what.z <= where.z && what.w <= where.w);
+    fits(what: Vec4, where: Vec4) {
+        return what.z <= where.z && what.w <= where.w;
     }
 
-    fitsExactly(what, where) {
-        return (what.z === where.z && what.w === where.w);
+    fitsExactly(what: Vec4, where: Vec4) {
+        return what.z === where.z && what.w === where.w;
     }
 
-    findHoles(node, id, aabb, uv, charts, ib, aabbs, scale) {
+    findHoles(
+        node: { aabb: Vec4 },
+        id: number,
+        aabb: Vec4,
+        uv: number[],
+        charts: number[],
+        ib: number[],
+        aabbs: Vec4[],
+        scale: number
+    ) {
         let i;
         const tilePixelSize = 4;
         const gridPixelWidth = Math.floor((node.aabb.z * this.resolution - this.padding * 2) / tilePixelSize);
@@ -408,7 +466,6 @@ class Unwrap {
         if (gridPixelWidth > 1000 || gridPixelHeight > 1000) {
             return [];
         }
-
 
         const grid = new Uint8Array(gridPixelWidth * gridPixelHeight);
 
@@ -430,7 +487,6 @@ class Unwrap {
         let minx, miny, maxx, maxy;
 
         for (i = 0; i < numTris; i++) {
-
             a = ib[(offset + i) * 3];
             b = ib[(offset + i) * 3 + 1];
             c = ib[(offset + i) * 3 + 2];
@@ -499,7 +555,6 @@ class Unwrap {
                 maxy = gridPixelHeight - 1;
             }
 
-
             for (y = miny; y <= maxy; y++) {
                 for (x = minx; x <= maxx; x++) {
                     grid[y * gridPixelWidth + x] = 255;
@@ -567,7 +622,6 @@ class Unwrap {
                         let growMode = 0;
                         let earlyExit = true;
                         while (freeRect) {
-
                             if (minx < 0 || miny < 0 || maxx > gridPixelWidth - 1 || maxy > gridPixelHeight - 1) {
                                 freeRect = false; // can't expand out of bounds
                             } else {
@@ -586,7 +640,12 @@ class Unwrap {
 
                             if (freeRect) {
                                 for (j = 0; j < rects.length; j++) {
-                                    const overlap = !(rects[j].maxx < minx || rects[j].minx > maxx || rects[j].maxy < miny || rects[j].miny > maxy);
+                                    const overlap = !(
+                                        rects[j].maxx < minx ||
+                                        rects[j].minx > maxx ||
+                                        rects[j].maxy < miny ||
+                                        rects[j].miny > maxy
+                                    );
                                     if (overlap) {
                                         freeRect = false; // can't expand over other rects
                                         break;
@@ -651,7 +710,16 @@ class Unwrap {
         return rects;
     }
 
-    insertToAtlas(node, id, aabb, uv, charts, ib, aabbs, scale) {
+    insertToAtlas(
+        node: { aabb: Vec4; leaf: boolean; id: number; child: any[] },
+        id: number,
+        aabb: Vec4,
+        uv: number[],
+        charts: number[],
+        ib: number[],
+        aabbs: Vec4[],
+        scale: number
+    ) {
         if (node.leaf) {
             if (node.id >= 0) {
                 return null;
@@ -704,22 +772,40 @@ class Unwrap {
             return this.insertToAtlas(node.child[0], id, aabb, uv, charts, ib, aabbs, scale);
         }
         for (let i = 0; i < node.child.length; i++) {
-            const result = this.insertToAtlas(node.child[i], id, aabb, uv, charts, ib, aabbs, scale);
+            const child = node.child[i];
+            const result = this.insertToAtlas(child, id, aabb, uv, charts, ib, aabbs, scale);
             if (result) {
                 return result;
             }
         }
         return null;
-
     }
 
-    transformUv(uv, tform) {
+    transformUv(uv: { x: number; y: number }, tform: Vec4) {
         uv.x = uv.x * tform.x + tform.z;
         uv.y = uv.y * tform.y + tform.w;
     }
 
-
-    packCharts(ib, charts, aabbs, areasObj, uv, scales, globalScale) {
+    packCharts(
+        ib: number[],
+        charts: number[],
+        aabbs: Vec4[],
+        areasObj: {
+            areas: number[];
+            areasT: number[];
+            totalArea: number;
+            totalAreaT: number;
+            aabbs: Vec4[];
+            usedArea?: number;
+            notFitted?: number;
+            maxWidth?: number;
+            maxHeight?: number;
+            minWidth?: number;
+        },
+        uv: number[],
+        scales: number[],
+        globalScale: number
+    ) {
         let i;
         const root = { aabb: { x: 0, y: 0, z: 1, w: 1 }, id: -1, child: [], leaf: true, test: false };
         const packedAabbs = [];
@@ -728,7 +814,8 @@ class Unwrap {
         for (i = 0; i < charts.length; i++) {
             sortedChartIndices[i] = i;
         }
-        sortedChartIndices.sort((a, b) => { // sort from larger to smaller
+        sortedChartIndices.sort((a, b) => {
+            // sort from larger to smaller
             const sizeA = Math.max(aabbs[a].z * scales[a], aabbs[a].w * scales[a]);
             const sizeB = Math.max(aabbs[b].z * scales[b], aabbs[b].w * scales[b]);
             return sizeB - sizeA;
@@ -788,7 +875,6 @@ class Unwrap {
 
         const scaleOffset = [];
         for (i = 0; i < aabbs.length; i++) {
-
             scaledAabb = { x: aabbs[i].x, y: aabbs[i].y, z: aabbs[i].z, w: aabbs[i].w };
             scaledAabb.x *= scales[i] * globalScale;
             scaledAabb.y *= scales[i] * globalScale;
@@ -805,13 +891,20 @@ class Unwrap {
         return { scaleOffset: scaleOffset, packedAabbs: packedAabbs, fit: true };
     }
 
-    transformUv2(p, scale, scale2, scaleOffset) {
+    transformUv2(p: { x: number; y: number }, scale: number, scale2: number, scaleOffset: Vec4) {
         p.x *= scale * scale2;
         p.y *= scale * scale2;
         return this.transformUv(p, scaleOffset);
     }
 
-    finalTransformUv(ib, charts, uv, scales, globalScale, packedScaleOffset) {
+    finalTransformUv(
+        ib: number[],
+        charts: number[],
+        uv: number[],
+        scales: number[],
+        globalScale: number,
+        packedScaleOffset: Vec4[]
+    ) {
         let i, j, tri, v0, v1, v2;
         const p0 = { x: 0, y: 0 };
         const p1 = { x: 0, y: 0 };
@@ -862,7 +955,7 @@ class Unwrap {
         }
     }
 
-    totalObjectScale(model, nodeId) {
+    totalObjectScale(model: { nodes: { scale: number[] }[]; parents: number[] }, nodeId: number) {
         const scale = model.nodes[nodeId].scale;
         let sx = scale[0];
         let sy = scale[1];
@@ -879,9 +972,7 @@ class Unwrap {
         return [sx, sy, sz];
     }
 
-
-    unwrapJsonModel(data, forceFromScratch, padding, fillHoles) {
-
+    unwrapJsonModel(data: any, forceFromScratch: boolean, padding: number, fillHoles: boolean) {
         this.resolution = 1024;
         this.padding = padding;
         this.paddingUv = this.padding / this.resolution;
@@ -896,7 +987,6 @@ class Unwrap {
         const vertCount = [];
         let ibOffset = 0;
         let objectScale;
-        const self = this;
         let meshId, nodeId, vbId, attribs;
         const _uvs = [];
         const _scales = [];
@@ -924,7 +1014,6 @@ class Unwrap {
         }
 
         for (i = 0; i < data.model.meshInstances.length; i++) {
-
             if (this.progress) {
                 this.progress((i / data.model.meshInstances.length) * 30); // assume the whole loop takes about 30%
             }
@@ -950,7 +1039,7 @@ class Unwrap {
 
             let unwrappedData = { uv: _uv, append: [] };
             if (!_uv) {
-                unwrappedData = self.boxUnwrap(_ib, _positions);
+                unwrappedData = this.boxUnwrap(_ib, _positions);
                 _uv = unwrappedData.uv;
             }
             const append = unwrappedData.append;
@@ -959,7 +1048,7 @@ class Unwrap {
                 if (attrib === 'position') {
                     continue;
                 } // already patched
-                if (attribs.hasOwnProperty(attrib)) {
+                if (Object.prototype.hasOwnProperty.call(attribs, attrib)) {
                     const arr = attribs[attrib].data;
                     const components = attribs[attrib].components;
                     for (k = 0; k < append.length; k++) {
@@ -980,9 +1069,7 @@ class Unwrap {
             _scales[vbId] = objectScale;
         }
 
-
         for (i = 0; i < data.model.vertices.length; i++) {
-
             attribs = data.model.vertices[i];
             _positions = attribs.position.data;
             _uv = _uvs[i];
@@ -1002,7 +1089,6 @@ class Unwrap {
             ibOffset += _positions.length / 3;
         }
 
-
         for (i = 0; i < data.model.meshInstances.length; i++) {
             meshId = data.model.meshInstances[i].mesh;
             vbId = data.model.meshes[meshId].vertices;
@@ -1012,16 +1098,15 @@ class Unwrap {
             }
         }
 
-
-        const charts = self.findCharts(ib);
-        const areasObj = self.calculateChartArea(ib, charts, positions, uv);
-        const scales = self.normalizeCharts(ib, charts, areasObj, uv);
+        const charts = this.findCharts(ib);
+        const areasObj = this.calculateChartArea(ib, charts, positions, uv);
+        const scales = this.normalizeCharts(ib, charts, areasObj, uv);
         globalScale = 1;
 
         if (this.cancel) {
             return;
         }
-        packResult = self.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
+        packResult = this.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
 
         if (this.progress) {
             this.progress(30);
@@ -1032,7 +1117,7 @@ class Unwrap {
                 return;
             }
             globalScale /= 1 + areasObj.notFitted;
-            packResult = self.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
+            packResult = this.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
         }
         packedScaleOffset = packResult.scaleOffset;
 
@@ -1052,7 +1137,7 @@ class Unwrap {
                 break;
             } // float precision
 
-            packResult = self.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
+            packResult = this.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
             if (!packResult.fit) {
                 break;
             }
@@ -1063,11 +1148,10 @@ class Unwrap {
         }
 
         globalScale -= step;
-        packResult = self.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
+        packResult = this.packCharts(ib, charts, areasObj.aabbs, areasObj, uv, scales, globalScale);
         packedScaleOffset = packResult.scaleOffset;
 
-        self.finalTransformUv(ib, charts, uv, scales, globalScale, packedScaleOffset);
-
+        this.finalTransformUv(ib, charts, uv, scales, globalScale, packedScaleOffset);
 
         for (i = 0; i < data.model.vertices.length; i++) {
             _uv = [];
@@ -1085,7 +1169,7 @@ class Unwrap {
         return { packedAabbs: packResult.packedAabbs, totalArea: areasObj.totalArea };
     }
 
-    calculateAreaOfJsonModel(data) {
+    calculateAreaOfJsonModel(data: any) {
         let i, j, tri;
         let meshId, nodeId, vbId, ib, attribs, positions, _positions, objectScale, numTris, numVerts;
         let v0, v1, v2;
@@ -1137,7 +1221,7 @@ class Unwrap {
         return totalArea;
     }
 
-    calculateUv1AreaOfJsonModel(data) {
+    calculateUv1AreaOfJsonModel(data: any) {
         let i, tri;
         let meshId, vbId, ib, attribs, _positions, numTris;
         let v0, v1, v2;
@@ -1175,7 +1259,7 @@ class Unwrap {
         return totalArea;
     }
 
-    calculateMultiAreaOfJsonModel(data) {
+    calculateMultiAreaOfJsonModel(data: any) {
         let i, j, tri;
         let meshId, nodeId, vbId, ib, attribs, positions, _positions, objectScale, numTris, numVerts;
         let v0, v1, v2;

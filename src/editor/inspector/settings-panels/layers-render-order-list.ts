@@ -1,7 +1,16 @@
 import { Observer } from '@playcanvas/observer';
+import type { EventHandle } from '@playcanvas/observer';
 import { Container, Panel, Label, BooleanInput } from '@playcanvas/pcui';
+import type { ContainerArgs } from '@playcanvas/pcui';
 
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
+
+type RenderOrderListArgs = {
+    settings?: Observer;
+    projectSettings: Observer;
+    userSettings?: Observer;
+    sceneSettings?: Observer;
+} & ContainerArgs;
 
 const CLASS_ROOT = 'layers-settings-panel';
 const CLASS_RENDER_ORDER_LIST = `${CLASS_ROOT}-render-order-list`;
@@ -12,7 +21,25 @@ const CLASS_RENDER_ORDER_LIST_ITEM_TRANSPARENT = `${CLASS_RENDER_ORDER_LIST_ITEM
 const REGEX_LAYER_ENABLED = /^layerOrder\.(\d+)\.enabled$/;
 
 class LayersSettingsPanelRenderOrderList extends Container {
-    constructor(args) {
+    _args: RenderOrderListArgs;
+
+    _settings: Observer | undefined;
+
+    _projectSettings: Observer;
+
+    _userSettings: Observer | undefined;
+
+    _sceneSettings: Observer | undefined;
+
+    _suspendLayerEvents = false;
+
+    _layerListContainer: Container;
+
+    _layerList: Panel[] = [];
+
+    _settingsEvents: EventHandle[] = [];
+
+    constructor(args: RenderOrderListArgs) {
         args = Object.assign({}, args);
 
         super(args);
@@ -22,7 +49,6 @@ class LayersSettingsPanelRenderOrderList extends Container {
         this._projectSettings = args.projectSettings;
         this._userSettings = args.userSettings;
         this._sceneSettings = args.sceneSettings;
-        this._suspendLayerEvents = false;
 
         this._layerListContainer = new Container();
         this.append(this._layerListContainer);
@@ -31,16 +57,12 @@ class LayersSettingsPanelRenderOrderList extends Container {
             this._projectSettings.move('layerOrder', oldIndex, newIndex);
         });
 
-        this._layerList = [];
-
         this.class.add(CLASS_RENDER_ORDER_LIST_CONTAINER);
 
-        this._settingsEvnts = [];
-
-        this._settingsEvnts.push(this._projectSettings.on('layerOrder:remove', this._onLayerRemove.bind(this)));
-        this._settingsEvnts.push(this._projectSettings.on('layerOrder:insert', this._onLayerInsert.bind(this)));
-        this._settingsEvnts.push(this._projectSettings.on('layerOrder:move', this._onLayerMove.bind(this)));
-        this._settingsEvnts.push(this._projectSettings.on('*:set', this._onUpdateProjectSettings.bind(this)));
+        this._settingsEvents.push(this._projectSettings.on('layerOrder:remove', this._onLayerRemove.bind(this)));
+        this._settingsEvents.push(this._projectSettings.on('layerOrder:insert', this._onLayerInsert.bind(this)));
+        this._settingsEvents.push(this._projectSettings.on('layerOrder:move', this._onLayerMove.bind(this)));
+        this._settingsEvents.push(this._projectSettings.on('*:set', this._onUpdateProjectSettings.bind(this)));
 
         const order = this._projectSettings.get('layerOrder');
         if (!order) {
@@ -52,7 +74,7 @@ class LayersSettingsPanelRenderOrderList extends Container {
         });
     }
 
-    _createLayerElement(layer, name) {
+    _createLayerElement(layer: { layer: number; transparent: boolean; enabled?: boolean }, name: string) {
         const transparent = layer.transparent;
         const layerPanel = new Panel({
             headerText: name,
@@ -72,7 +94,7 @@ class LayersSettingsPanelRenderOrderList extends Container {
             layerPanel.class.add(CLASS_RENDER_ORDER_LIST_ITEM_TRANSPARENT);
         }
         if (layer.layer < 1000) {
-            layerPanel._btnRemove.disabled = true;
+            layerPanel._btnRemove.enabled = false;
         }
 
         layerPanel.header.append(
@@ -123,8 +145,8 @@ class LayersSettingsPanelRenderOrderList extends Container {
         let deleteTooltip;
 
         if (layer.layer < 1000) {
-            deleteTooltip = LegacyTooltip.attach({
-                target: layerPanel._btnRemove.element,
+            deleteTooltip = TooltipHandle.attach({
+                target: layerPanel._btnRemove.dom,
                 text: 'You cannot delete a built-in layer',
                 align: 'bottom',
                 root: editor.call('layout.root')
@@ -140,20 +162,18 @@ class LayersSettingsPanelRenderOrderList extends Container {
         return layerPanel;
     }
 
-    _onLayerInsert(value, index) {
-        if (value instanceof Observer) {
-            value = value.json();
-        }
+    _onLayerInsert(value: Observer | { layer: number; transparent: boolean }, index: number) {
+        const data = value instanceof Observer ? (value.json() as { layer: number; transparent: boolean }) : value;
 
-        const name = this._projectSettings.get(`layers.${value.layer}.name`);
-        const layerPanel = this._createLayerElement(value, name);
+        const name = this._projectSettings.get(`layers.${data.layer}.name`);
+        const layerPanel = this._createLayerElement(data, name);
 
         this._layerList.splice(index, 0, layerPanel);
         const beforeElement = this._layerListContainer.dom.childNodes[index];
         this._layerListContainer.appendBefore(layerPanel, beforeElement && beforeElement.ui);
     }
 
-    _onLayerRemove(value, index) {
+    _onLayerRemove(value: unknown, index: number) {
         const layerPanel = this._layerList[index];
         if (layerPanel) {
             layerPanel.destroy();
@@ -161,7 +181,7 @@ class LayersSettingsPanelRenderOrderList extends Container {
         }
     }
 
-    _onLayerMove(value, newIndex, oldIndex) {
+    _onLayerMove(value: unknown, newIndex: number, oldIndex: number) {
         const layerPanel = this._layerList[oldIndex];
         if (layerPanel) {
             this._layerListContainer.remove(layerPanel);
@@ -172,7 +192,7 @@ class LayersSettingsPanelRenderOrderList extends Container {
         }
     }
 
-    _onUpdateProjectSettings(path, value) {
+    _onUpdateProjectSettings(path: string, value: unknown) {
         if (this._suspendLayerEvents) {
             return;
         }
@@ -202,8 +222,8 @@ class LayersSettingsPanelRenderOrderList extends Container {
 
         this._layerList.length = 0;
 
-        this._settingsEvnts.forEach(evt => evt.unbind());
-        this._settingsEvnts.length = 0;
+        this._settingsEvents.forEach((evt) => evt.unbind());
+        this._settingsEvents.length = 0;
 
         super.destroy();
     }

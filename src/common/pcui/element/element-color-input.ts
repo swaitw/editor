@@ -1,28 +1,51 @@
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element } from '@playcanvas/pcui';
 
-import { CLASS_MULTIPLE_VALUES, CLASS_NOT_FLEXIBLE } from '../constants.ts';
+import { CLASS_MULTIPLE_VALUES, CLASS_NOT_FLEXIBLE } from '../constants';
 
 const CLASS_COLOR_INPUT = 'pcui-color-input';
 
 /**
+ * The arguments for the {@link ColorInput} constructor.
+ */
+type ColorInputArgs = {
+    /** An array of 1 to 4 numbers that range from 0 to 1. */
+    value?: number[];
+    /** Number of channels. Can be 1 to 4. */
+    channels?: number;
+    /** If true the input will flash when changed. */
+    renderChanges?: boolean;
+} & ElementArgs;
+
+/**
  * Represents a color input. Clicking on the color input will open a color picker.
- *
- * @property {number[]} value An array of 1 to 4 numbers that range from 0 to 1. The length of the array depends on the number of channels.
- * @property {number} channels Can be 1 to 4.
- * @property {boolean} renderChanges If true the input will flash when changed.
  */
 class ColorInput extends Element {
-    /**
-     * Creates a new ColorInput.
-     *
-     * @param {object} args - The arguments.
-     */
-    constructor(args) {
-        args = Object.assign({
-            tabIndex: 0
-        }, args);
+    private _domColor: HTMLDivElement;
 
-        super(args);
+    private _domEventKeyDown: (evt: KeyboardEvent) => void;
+
+    private _domEventFocus: (evt: FocusEvent) => void;
+
+    private _domEventBlur: (evt: FocusEvent) => void;
+
+    private _historyCombine: boolean;
+
+    private _historyPostfix: string | null;
+
+    private _value: number[];
+
+    private _channels: number;
+
+    renderChanges: boolean;
+
+    constructor(args: ColorInputArgs = {}) {
+        const elementArgs: ColorInputArgs = {
+            tabIndex: 0,
+            ...args
+        };
+
+        super(elementArgs);
 
         this.class.add(CLASS_COLOR_INPUT);
         this.class.add(CLASS_NOT_FLEXIBLE);
@@ -54,8 +77,6 @@ class ColorInput extends Element {
         this._channels = args.channels || 3;
         this._setValue(this._value);
 
-        this._isColorPickerOpen = false;
-
         this.renderChanges = args.renderChanges || false;
 
         this.on('change', () => {
@@ -73,7 +94,7 @@ class ColorInput extends Element {
         this.dom.blur();
     }
 
-    _onKeyDown(evt) {
+    _onKeyDown(evt: KeyboardEvent) {
         // escape blurs the field
         if (evt.keyCode === 27) {
             this.blur();
@@ -90,25 +111,27 @@ class ColorInput extends Element {
         this._openColorPicker();
     }
 
-    _onFocus(evt) {
+    _onFocus(evt: FocusEvent) {
         this.emit('focus');
     }
 
-    _onBlur(evt) {
+    _onBlur(evt: FocusEvent) {
         this.emit('blur');
     }
 
     _openColorPicker() {
         // TODO - this needs to open the picker
         // without relying on the editor global methods
-        this._isColorPickerOpen = true;
 
         // open color picker
-        editor.call('picker:color', this.value.map(c => Math.floor(c * 255)));
+        editor.call(
+            'picker:color',
+            this.value.map((c) => Math.floor(c * 255))
+        );
 
         // picked color
-        let evtColorPick = editor.on('picker:color', (color) => {
-            this.value = color.map(c => c / 255);
+        let evtColorPick = editor.on('picker:color', (color: any) => {
+            this.value = color.map((c) => c / 255);
         });
 
         let evtColorPickStart = editor.on('picker:color:start', () => {
@@ -123,7 +146,6 @@ class ColorInput extends Element {
                 // history between this picker:color:start and picker:color:end events
                 // not further back
                 this._binding.historyPostfix = `(${Date.now()})`;
-
             } else {
                 this._historyCombine = false;
                 this._historyPostfix = null;
@@ -144,7 +166,10 @@ class ColorInput extends Element {
 
         // color changed, update picker
         let evtColorToPicker = this.on('change', () => {
-            editor.call('picker:color:set', this.value.map(c => Math.floor(c * 255)));
+            editor.call(
+                'picker:color:set',
+                this.value.map((c) => Math.floor(c * 255))
+            );
         });
 
         // picker closed
@@ -161,18 +186,16 @@ class ColorInput extends Element {
             evtColorPickEnd.unbind();
             evtColorPickEnd = null;
 
-            this._isColorPickerOpen = false;
             this.focus();
         });
     }
 
-    _valueToColor(value) {
+    _valueToColor(value: number) {
         value = Math.floor(value * 255);
         return Math.max(0, Math.min(value, 255));
-
     }
 
-    _setValue(value) {
+    _setValue(value: number[]) {
         const r = this._valueToColor(value[0]);
         const g = this._valueToColor(value[1]);
         const b = this._valueToColor(value[2]);
@@ -187,7 +210,7 @@ class ColorInput extends Element {
         }
     }
 
-    _updateValue(value) {
+    _updateValue(value: number[]) {
         let dirty = false;
         for (let i = 0; i < value.length; i++) {
             if (this._value[i] !== value[i]) {
@@ -217,7 +240,7 @@ class ColorInput extends Element {
         super.destroy();
     }
 
-    set value(value) {
+    set value(value: number[] | null) {
         value = value || [0, 0, 0, 0];
         const changed = this._updateValue(value);
 
@@ -230,7 +253,7 @@ class ColorInput extends Element {
         return this._value.slice(0, this._channels);
     }
 
-    set values(values) {
+    set values(values: number[][]) {
         let different = false;
         const value = values[0];
         for (let i = 1; i < values.length; i++) {
@@ -255,7 +278,7 @@ class ColorInput extends Element {
         }
     }
 
-    set channels(value) {
+    set channels(value: number) {
         if (this._channels === value) {
             return;
         }

@@ -1,10 +1,18 @@
-import playcanvasConfig from '@playcanvas/eslint-config';
-// eslint-disable-next-line import/no-unresolved
-import typescriptParser from '@typescript-eslint/parser';
-import globals from 'globals';
+import typescriptConfig from '@playcanvas/eslint-config/typescript';
+
+const API_URL_MESSAGE =
+    'Build api urls on config.url.api (launch asset files on config.url.launch), not a literal /api/.';
+
+const esmJsConfig = {
+    files: ['**/*.mjs'],
+    rules: {
+        'import-x/no-named-as-default': 'off'
+    }
+};
 
 export default [
-    ...playcanvasConfig,
+    ...typescriptConfig,
+    esmJsConfig,
     {
         files: [
             'src/core/**/*.ts',
@@ -12,92 +20,38 @@ export default [
             'src/editor/**/*.ts',
             'src/code-editor/**/*.ts',
             'src/launch/**/*.ts',
+            'src/projects/**/*.ts',
             'src/plugins/**/*.ts'
         ],
-        languageOptions: {
-            parser: typescriptParser,
-            globals: {
-                ...globals.browser,
-                config: 'readonly',
-                editor: 'readonly',
-                log: 'readonly',
-                metrics: 'readonly',
-                monaco: 'readonly',
-                pc: 'readonly',
-                pcx: 'readonly',
-                pcBootstrap: 'readonly'
-            }
-        },
         rules: {
-            'accessor-pairs': ['error', { setWithoutGet: false, getWithoutSet: false }],
-            'curly': ['error', 'all'],
-            'no-use-before-define': 'off',
-            'no-var': 'off'
+            'no-unused-expressions': ['error', { allowTaggedTemplates: true }]
         }
     },
     {
-        files: ['src/workers/*.ts'],
-        languageOptions: {
-            parser: typescriptParser,
-            globals: {
-                ...globals.worker,
-                pc: 'readonly'
-            }
-        },
+        files: ['src/**/*.ts'], // api urls come from the page config
+        ignores: ['src/sw/**'], // hosted's url map
         rules: {
-            'accessor-pairs': ['error', { setWithoutGet: false, getWithoutSet: false }],
-            'curly': ['error', 'all'],
-            'no-use-before-define': 'off',
-            'no-var': 'off'
+            'no-restricted-syntax': [
+                'error',
+                { selector: 'Literal[value=/(^|url\\()\\/api\\//]', message: API_URL_MESSAGE },
+                { selector: 'TemplateElement[value.raw=/(^|url\\()\\/api\\//]', message: API_URL_MESSAGE }
+            ]
         }
     },
     {
-        files: ['src/sw/*.ts'],
-        languageOptions: {
-            parser: typescriptParser,
-            globals: {
-                ...globals.serviceworker
-            }
-        },
+        // deferred during @playcanvas/eslint-config v3 migration — fix incrementally
         rules: {
-            'accessor-pairs': ['error', { setWithoutGet: false, getWithoutSet: false }],
-            'curly': ['error', 'all'],
-            'no-use-before-define': 'off',
-            'no-var': 'off'
-        }
-    },
-    {
-        files: ['modules/**/*.ts'],
-        languageOptions: {
-            parser: typescriptParser,
-            globals: {
-                ...globals.browser
-            }
-        },
-        rules: {
-            'accessor-pairs': ['error', { setWithoutGet: false, getWithoutSet: false }],
-            'curly': ['error', 'all'],
-            'no-use-before-define': 'off',
-            'no-var': 'off'
-        }
-    },
-    {
-        files: ['**/*.mjs'],
-        languageOptions: {
-            globals: {
-                ...globals.node
-            }
-        },
-        rules: {
-            'curly': ['error', 'all'],
-            'import/no-named-as-default': 'off'
+            '@typescript-eslint/no-explicit-any': 'warn',
+            '@typescript-eslint/no-unused-vars': 'warn'
         }
     },
     {
         ignores: [
+            '.claude/**',
             'src/realtime/share.uncompressed.js', // added when serving
-            'src/modules/pcui-diff.js',
-            'src/wasm/**/*.js'
+            'src/wasm/**/*.js',
+            'test/editor-api',
+            'test-suite'
         ]
     }
 ];

@@ -1,5 +1,7 @@
 import { MenuItem } from '@playcanvas/pcui';
 
+import { formatShortcut } from '../../../common/utils';
+
 editor.once('load', () => {
     const menu = editor.call('menu:navigate');
 
@@ -9,6 +11,7 @@ editor.once('load', () => {
     item = new MenuItem({
         class: 'no-bottom-border',
         text: 'Next Tab',
+        shortcut: formatShortcut('Ctrl+Alt+.'),
         onIsEnabled: () => {
             return editor.call('tabs:list').length;
         },
@@ -16,7 +19,6 @@ editor.once('load', () => {
             editor.call('editor:command:nextTab');
         }
     });
-    editor.call('menu:item:setShortcut', item, 'Ctrl+Alt+.');
     menu.append(item);
 
     // hotkey
@@ -28,7 +30,6 @@ editor.once('load', () => {
             editor.call('editor:command:nextTab');
         }
     });
-
 
     editor.method('editor:command:nextTab', () => {
         const tabs = editor.call('tabs:list');
@@ -49,6 +50,7 @@ editor.once('load', () => {
     // Previous tab
     item = new MenuItem({
         text: 'Previous Tab',
+        shortcut: formatShortcut('Ctrl+Alt+,'),
         onIsEnabled: () => {
             return editor.call('tabs:list').length;
         },
@@ -56,7 +58,6 @@ editor.once('load', () => {
             editor.call('editor:command:previousTab');
         }
     });
-    editor.call('menu:item:setShortcut', item, 'Ctrl+Alt+,');
     menu.append(item);
 
     // hotkey
@@ -68,7 +69,6 @@ editor.once('load', () => {
             editor.call('editor:command:previousTab');
         }
     });
-
 
     editor.method('editor:command:previousTab', () => {
         const tabs = editor.call('tabs:list');
@@ -91,7 +91,7 @@ editor.once('load', () => {
         editor.call('files:select', next.id);
     });
 
-    editor.method('editor:command:selectTab', (index) => {
+    editor.method('editor:command:selectTab', (index: number) => {
         const tabs = editor.call('tabs:list');
         const select = tabs[index];
         if (!select) {

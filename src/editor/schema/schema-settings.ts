@@ -1,11 +1,13 @@
 editor.once('load', () => {
+    const schema = editor.api.globals.schema;
+
     /**
      * Gets the type of a path in the settings schema
      *
-     * @param {string} path - The path in the schema separated by dots
-     * @returns {string} The type
+     * @param path - The path in the schema separated by dots
+     * @returns The type
      */
-    editor.method('schema:settings:getType', (path) => {
-        return editor.call('schema:getTypeForPath', config.schema.settings, path);
+    editor.method('schema:settings:getType', (path: string): string => {
+        return editor.call('schema:getTypeForPath', schema.getDocument('settings'), path);
     });
 });

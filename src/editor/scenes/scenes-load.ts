@@ -1,3 +1,6 @@
+import { config } from '@/editor/config';
+import { inPlace } from '@/editor/pickers/picker-url';
+
 editor.once('load', () => {
     let pushState = true;
     const deletedScenes = {};
@@ -14,11 +17,11 @@ editor.once('load', () => {
 
     let evtLoadOnAuthenticated = null;
 
-    // Change URL to project, unload current scene and open scene picker
+    // Change URL to project, unload current scene and open scene picker in that same history entry
     const goToProject = function () {
         history.replaceState(null, 'Editor', `/editor/project/${config.project.id}${window.location.search}`);
         editor.call('scene:unload');
-        editor.call('picker:scene');
+        inPlace(() => editor.call('picker:scene'));
     };
 
     // Load scene with specified id. If isNew is true
@@ -55,7 +58,7 @@ editor.once('load', () => {
     });
 
     // When scene is loaded
-    editor.on('scene:load', (id, uniqueId) => {
+    editor.on('scene:load', (id: number | string, uniqueId: number | string) => {
         // set config
         config.scene.id = id.toString();
         config.scene.uniqueId = uniqueId.toString();
@@ -92,12 +95,9 @@ editor.once('load', () => {
     });
 
     // When history state changes make sure we load the
-    // correct scene based on the new URL
-    window.addEventListener('popstate', (e) => {
-        const location = window.location.href;
-
-        // close scene picker
-        editor.call('picker:scene:close');
+    // correct scene based on the new URL; its tab= opens and closes project settings
+    window.addEventListener('popstate', (_e: PopStateEvent) => {
+        const location = window.location.pathname;
 
         // if this is a scene URL
         if (/scene/.test(location)) {
@@ -115,7 +115,7 @@ editor.once('load', () => {
                         editor.call('scene:unload');
                     }
                     // get scene from the API to get the unique id
-                    editor.call('scenes:get', sceneId, (err, scene) => {
+                    editor.call('scenes:get', sceneId, (err: unknown, scene?: { uniqueId: string }) => {
                         if (err) {
                             goToProject();
                         } else {
@@ -128,14 +128,14 @@ editor.once('load', () => {
             }
         } else {
             // if this is not a scene URL then
-            // unload current scene and show scene picker
+            // unload current scene and show scene picker in the entry back/forward moved to
             editor.call('scene:unload');
-            editor.call('picker:scene');
+            inPlace(() => editor.call('picker:scene'));
         }
     });
 
     // subscribe to messenger scene.delete
-    editor.on('messenger:scene.delete', (data) => {
+    editor.on('messenger:scene.delete', (data: { scene: { id: string; branchId: string } }) => {
         if (data.scene.branchId !== config.self.branch.id) {
             return;
         }

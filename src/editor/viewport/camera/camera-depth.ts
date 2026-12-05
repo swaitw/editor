@@ -1,3 +1,5 @@
+import { RenderPassPrepass } from 'playcanvas';
+
 editor.once('viewport:load', (app) => {
     const scene = app.scene;
     const renderer = app.renderer;
@@ -14,7 +16,6 @@ editor.once('viewport:load', (app) => {
     });
 
     editor.method('camera:depth:render', (camera) => {
-
         if (!device.textureFloatRenderable) {
             if (!logged) {
                 logged = true;
@@ -24,8 +25,8 @@ editor.once('viewport:load', (app) => {
         }
 
         if (!prePass) {
-            prePass = new pc.RenderPassPrepass(device, scene, renderer, camera, {
-                resizeSource: null  // automatically match its size with the backbuffer
+            prePass = new RenderPassPrepass(device, scene, renderer, camera, {
+                resizeSource: null // automatically match its size with the backbuffer
             });
         }
 

@@ -1,24 +1,25 @@
+import { Color, OutlineRenderer } from 'playcanvas';
+import type { Entity } from 'playcanvas';
+
+import type { EntityObserver } from '@/editor-api';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
     if (!app) {
         return;
     } // webgl not available
 
-    /** @type {Map<Number, any[]>} */
-    const userSelections = new Map();
+    const userSelections = new Map<number | string, any[]>();
 
-    /** @type {Map<Number, any>} */
-    const userColors = new Map();
+    const userColors = new Map<number | string, any>();
 
     // create outline renderer
     // internally an existing Viewport Outline layer is used to render outlines
     const outlineLayer = editor.call('gizmo:layers', 'Viewport Outline');
-    const outlineRenderer = new pc.OutlineRenderer(app, outlineLayer);
+    const outlineRenderer = new OutlineRenderer(app, outlineLayer);
 
-    const isSelectableEntity = function (item) {
-
+    const isSelectableEntity = function (item: EntityObserver | null): boolean {
         if (item && item.entity) {
-
             // model component
             const modelType = item.get('components.model.type');
             if ((modelType === 'asset' && item.get('components.model.asset')) || modelType !== 'asset') {
@@ -35,29 +36,29 @@ editor.once('load', () => {
         return false;
     };
 
-    const getUserSelectionColor = (user) => {
-
+    const getUserSelectionColor = (user: number | string) => {
         let color = userColors.get(user);
         if (!color) {
             const id = parseInt(user, 10);
-            const data = (config.self.id === user) ?
-                [1, 1, 1] :                                 // local user
-                editor.call('users:color', id, 'data');     // remote user
+            const data =
+                config.self.id === user
+                    ? [1, 1, 1] // local user
+                    : editor.call('users:color', id, 'data'); // remote user
 
-            color = new pc.Color(data[0], data[1], data[2]);
+            color = new Color(data[0], data[1], data[2]);
         }
 
         return color;
     };
 
     // request rendering of entities for a user
-    const setUserSelection = (id, entities) => {
-
+    const setUserSelection = (id: number | string, entities: Entity[], render = true): void => {
         // remove existing entities
         const existingEntities = userSelections.get(id);
         if (existingEntities) {
             for (let i = 0; i < existingEntities.length; i++) {
-                outlineRenderer.removeEntity(existingEntities[i], false);
+                const existingEntity = existingEntities[i];
+                outlineRenderer.removeEntity(existingEntity, false);
             }
         }
 
@@ -65,21 +66,24 @@ editor.once('load', () => {
         const color = getUserSelectionColor(id);
         userSelections.set(id, entities);
         for (let i = 0; i < entities.length; i++) {
-            outlineRenderer.addEntity(entities[i], color, false);
+            const entity = entities[i];
+            outlineRenderer.addEntity(entity, color, false);
         }
 
-        editor.call('viewport:render');
+        if (render) {
+            editor.call('viewport:render');
+        }
     };
 
     // local user selection changed
-    editor.on('selector:change', (type, items) => {
-
+    editor.on('selector:change', (type: string, items: EntityObserver[]) => {
         const entities = [];
 
         if (type === 'entity') {
             for (let i = 0; i < items.length; i++) {
-                if (isSelectableEntity(items[i])) {
-                    entities.push(items[i].entity);
+                const item = items[i];
+                if (isSelectableEntity(item)) {
+                    entities.push(item.entity);
                 }
             }
         }
@@ -88,13 +92,13 @@ editor.once('load', () => {
     });
 
     // remote user selection changed
-    editor.on('selector:sync', (user, data) => {
-
+    editor.on('selector:sync', (user: number | string, data: { type: string; ids: string[] }) => {
         const entities = [];
 
         if (data.type === 'entity') {
             for (let i = 0; i < data.ids.length; i++) {
-                const entity = editor.call('entities:get', data.ids[i]);
+                const entityId = data.ids[i];
+                const entity = editor.call('entities:get', entityId);
                 if (isSelectableEntity(entity)) {
                     entities.push(entity.entity);
                 }
@@ -105,14 +109,14 @@ editor.once('load', () => {
     });
 
     // entity was removed from selection (for example deleted)
-    editor.on('selector:remove', (item, type) => {
+    editor.on('selector:remove', (item: EntityObserver, type: string) => {
         if (type === 'entity') {
             outlineRenderer.removeEntity(item.entity, false);
         }
     });
 
     // remote user leave
-    editor.on('whoisonline:remove', (user) => {
+    editor.on('whoisonline:remove', (user: number | string) => {
         setUserSelection(user, []);
     });
 
@@ -126,7 +130,11 @@ editor.once('load', () => {
         outlineRenderer.removeAllEntities();
         const entities = userSelections.get(config.self.id);
         if (entities) {
-            setUserSelection(config.self.id, entities);
+            // re-add without forcing a render: this runs on every rendered frame,
+            // so requesting a render here would loop the viewport forever while a
+            // selection exists (the frameUpdate below draws the outline into the
+            // frame that is already rendering)
+            setUserSelection(config.self.id, entities, false);
         }
 
         // request outline rendering, which is then added to the scene at the start of the Immediate layer

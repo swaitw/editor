@@ -1,16 +1,18 @@
-editor.once('viewport:load', (app) => {
+import { PROJECTION_ORTHOGRAPHIC, Vec3 } from 'playcanvas';
+import type { Application } from 'playcanvas';
 
+editor.once('viewport:load', (app: Application) => {
     // Variables
     let flying = false;
     const flySpeed = 7;
     const flySpeedFast = 25;
     const flyEasing = 0.5;
-    const flyVec = new pc.Vec3();
-    const direction = new pc.Vec3();
+    const flyVec = new Vec3();
+    const direction = new Vec3();
     let flyCamera = null;
     let firstUpdate = false;
     let shiftKey = false;
-    const vecA = new pc.Vec3();
+    const vecA = new Vec3();
 
     const keys = {
         forward: false,
@@ -22,25 +24,28 @@ editor.once('viewport:load', (app) => {
     };
 
     const keyMappings = new Map([
-        ['arrowup', 'forward'],
-        ['w', 'forward'],
-        ['arrowleft', 'left'],
-        ['a', 'left'],
-        ['arrowdown', 'back'],
-        ['s', 'back'],
-        ['arrowright', 'right'],
-        ['d', 'right'],
-        ['e', 'up'],
-        ['pageup', 'up'],
-        ['q', 'down'],
-        ['pagedown', 'down']
+        // Arrow keys
+        ['ArrowUp', 'forward'],
+        ['ArrowLeft', 'left'],
+        ['ArrowDown', 'back'],
+        ['ArrowRight', 'right'],
+        // WASD
+        ['KeyW', 'forward'],
+        ['KeyA', 'left'],
+        ['KeyS', 'back'],
+        ['KeyD', 'right'],
+        // Vertical
+        ['KeyE', 'up'],
+        ['PageUp', 'up'],
+        ['KeyQ', 'down'],
+        ['PageDown', 'down']
     ]);
 
     // Helper functions
-    const isInputOrTextarea = target => /input|textarea/i.test(target.tagName);
+    const isInputOrTextarea = (target: EventTarget) => /input|textarea/i.test((target as HTMLElement).tagName);
 
-    const setKeyState = (key, state) => {
-        const action = keyMappings.get(key.toLowerCase());
+    const setKeyState = (key: string, state: boolean): void => {
+        const action = keyMappings.get(key);
         if (action) {
             keys[action] = state;
         }
@@ -67,59 +72,68 @@ editor.once('viewport:load', (app) => {
     };
 
     // Event handlers
-    window.addEventListener('keydown', (evt) => {
-        if (isInputOrTextarea(evt.target) || evt.ctrlKey || evt.metaKey || evt.altKey) {
-            return;
-        }
+    window.addEventListener(
+        'keydown',
+        (evt: KeyboardEvent) => {
+            if (isInputOrTextarea(evt.target) || evt.ctrlKey || evt.metaKey || evt.altKey) {
+                return;
+            }
 
-        // Check if the pressed key corresponds to a flying action
-        if (!keyMappings.has(evt.key.toLowerCase())) {
-            return;
-        }
+            // Check if the pressed key corresponds to a flying action
+            if (!keyMappings.has(evt.code)) {
+                return;
+            }
 
-        setKeyState(evt.key, true);
-        updateDirection();
+            setKeyState(evt.code, true);
+            updateDirection();
 
-        if (!flying) {
-            flyCamera = editor.call('camera:current');
-            editor.call('camera:history:start', flyCamera);
-        }
+            if (!flying) {
+                flyCamera = editor.call('camera:current');
+                editor.call('camera:history:start', flyCamera);
+            }
 
-        flying = true;
-        firstUpdate = true;
-        editor.call('camera:focus:stop');
-        editor.call('viewport:render');
-    }, false);
+            flying = true;
+            firstUpdate = true;
+            editor.call('camera:focus:stop');
+            editor.call('camera:viewcube:stop');
+            editor.call('viewport:render');
+        },
+        false
+    );
 
-    window.addEventListener('keyup', (evt) => {
-        if (!flying || isInputOrTextarea(evt.target) || evt.ctrlKey || evt.metaKey || evt.altKey) {
-            return;
-        }
+    window.addEventListener(
+        'keyup',
+        (evt: KeyboardEvent) => {
+            if (!flying || isInputOrTextarea(evt.target) || evt.ctrlKey || evt.metaKey || evt.altKey) {
+                return;
+            }
 
-        setKeyState(evt.key, false);
-        updateDirection();
+            setKeyState(evt.code, false);
+            updateDirection();
 
-        if (Object.values(keys).every(state => !state)) {
-            endFly();
-        }
-    }, false);
+            if (Object.values(keys).every((state) => !state)) {
+                endFly();
+            }
+        },
+        false
+    );
 
     window.addEventListener('blur', endFly);
     document.addEventListener('visibilitychange', endFly);
 
-    editor.on('viewport:update', (dt) => {
+    editor.on('viewport:update', (dt: number) => {
         let camera;
         let speed = 0;
 
         if (flying) {
             speed = shiftKey ? flySpeedFast : flySpeed;
-            speed *= firstUpdate ? (1 / 60) : dt;
+            speed *= firstUpdate ? 1 / 60 : dt;
 
             camera = editor.call('camera:current');
 
-            vecA.copy(direction).scale(speed);
+            vecA.copy(direction).mulScalar(speed);
 
-            if (camera.camera.projection === pc.PROJECTION_ORTHOGRAPHIC) {
+            if (camera.camera.projection === PROJECTION_ORTHOGRAPHIC) {
                 vecA.y = -vecA.z;
                 vecA.z = 0;
             }
@@ -136,7 +150,11 @@ editor.once('viewport:load', (app) => {
 
         if (flyVec.length() > 0.01) {
             if (speed === 0) {
-                flyVec.lerp(flyVec, vecA.set(0, 0, 0), Math.min(1.0, flyEasing * ((firstUpdate ? 1 / 60 : dt) / (1 / 60))));
+                flyVec.lerp(
+                    flyVec,
+                    vecA.set(0, 0, 0),
+                    Math.min(1.0, flyEasing * ((firstUpdate ? 1 / 60 : dt) / (1 / 60)))
+                );
             }
 
             if (flyVec.length()) {
@@ -146,11 +164,12 @@ editor.once('viewport:load', (app) => {
 
             firstUpdate = false;
             editor.call('viewport:render');
+
+            editor.emit('gizmo:carry');
         }
     });
 
-    editor.on('hotkey:shift', (state) => {
+    editor.on('hotkey:shift', (state: boolean) => {
         shiftKey = state;
     });
-
 });

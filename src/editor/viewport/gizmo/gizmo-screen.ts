@@ -1,42 +1,47 @@
+import { Color, Vec2, Vec3 } from 'playcanvas';
+import type { AppBase } from 'playcanvas';
+
+import type { EntityObserver } from '@/editor-api';
+
 editor.once('load', () => {
-    const left = new pc.Vec3();
-    const right = new pc.Vec3();
-    const top = new pc.Vec3();
-    const bottom = new pc.Vec3();
+    const left = new Vec3();
+    const right = new Vec3();
+    const top = new Vec3();
+    const bottom = new Vec3();
 
     const positions = [];
     const colors = [];
     let visible = true;
 
-    const vecA = new pc.Vec2();
+    const vecA = new Vec2();
 
     const projectSettings = editor.call('settings:project');
 
     for (let i = 0; i < 8; i++) {
-        positions.push(new pc.Vec3());
-        colors.push(pc.Color.WHITE);
+        positions.push(new Vec3());
+        colors.push(Color.WHITE);
     }
 
-    editor.once('viewport:load', (app) => {
+    editor.once('viewport:load', (app: AppBase) => {
         const entities = {};
 
         // remember selected entities
         const selectedEntities = {};
 
-        editor.on('selector:add', (item, type) => {
+        editor.on('selector:add', (item: EntityObserver, type: string) => {
             if (type === 'entity') {
                 selectedEntities[item.get('resource_id')] = true;
             }
         });
 
-        editor.on('selector:remove', (item, type) => {
+        editor.on('selector:remove', (item: EntityObserver, type: string) => {
             if (type === 'entity') {
                 delete selectedEntities[item.get('resource_id')];
             }
         });
 
         // Returns true if a child of the entity is selected
-        const isChildSelected = function (entity) {
+        const isChildSelected = function (entity: EntityObserver): boolean {
             const children = entity.get('children');
             for (let i = 0, len = children.length; i < len; i++) {
                 if (selectedEntities[children[i]]) {
@@ -54,7 +59,7 @@ editor.once('load', () => {
             return false;
         };
 
-        editor.method('gizmo:screen:visible', (state) => {
+        editor.method('gizmo:screen:visible', (state: boolean) => {
             if (visible !== state) {
                 visible = state;
 
@@ -62,7 +67,7 @@ editor.once('load', () => {
             }
         });
 
-        editor.on('entities:add', (entity) => {
+        editor.on('entities:add', (entity: EntityObserver) => {
             const key = entity.get('resource_id');
 
             const addGizmo = function () {
@@ -110,7 +115,7 @@ editor.once('load', () => {
             });
         });
 
-        editor.on('viewport:gizmoUpdate', (dt) => {
+        editor.on('viewport:gizmoUpdate', (dt: number) => {
             if (!visible) {
                 return;
             }
@@ -121,7 +126,9 @@ editor.once('load', () => {
                     continue;
                 }
 
-                const isScreenSpace = entities[key].entity.get('components.screen.screenSpace');
+                // the scene root's transform is the whole scene, so never resize it into a 3d screen
+                const isScreenSpace =
+                    entities[key].entity.get('components.screen.screenSpace') && entities[key].entity.get('parent');
 
                 // never cull screen content in editor
                 entity.screen.cull = false;
@@ -188,23 +195,18 @@ editor.once('load', () => {
                 const refResolution = entities[key].entity.get('components.screen.referenceResolution');
 
                 vecA.set(refResolution[0], refResolution[1]);
-                const screenScale = entity.screen.scaleMode === 'blend' ? entity.screen._calcScale(entity.screen.resolution, vecA) || Number.MIN_VALUE : 1;
+                const screenScale =
+                    entity.screen.scaleMode === 'blend'
+                        ? entity.screen._calcScale(entity.screen.resolution, vecA) || Number.MIN_VALUE
+                        : 1;
 
-                left
-                .copy(r)
-                .scale(-0.5 * entity.screen.resolution.x * scale.x / screenScale);
+                left.copy(r).mulScalar((-0.5 * entity.screen.resolution.x * scale.x) / screenScale);
 
-                right
-                .copy(r)
-                .scale(0.5 * entity.screen.resolution.x * scale.x / screenScale);
+                right.copy(r).mulScalar((0.5 * entity.screen.resolution.x * scale.x) / screenScale);
 
-                top
-                .copy(u)
-                .scale(0.5 * entity.screen.resolution.y * scale.y / screenScale);
+                top.copy(u).mulScalar((0.5 * entity.screen.resolution.y * scale.y) / screenScale);
 
-                bottom
-                .copy(u)
-                .scale(-0.5 * entity.screen.resolution.y * scale.y / screenScale);
+                bottom.copy(u).mulScalar((-0.5 * entity.screen.resolution.y * scale.y) / screenScale);
 
                 positions[0].copy(position).add(left).add(top);
                 positions[1].copy(position).add(left).add(bottom);

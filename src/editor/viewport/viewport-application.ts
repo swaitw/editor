@@ -1,17 +1,25 @@
-let time;
-const rect = new pc.Vec4(0, 0, 1, 1);
+import { Application, Color, FOG_NONE, math, PROJECTION_PERSPECTIVE, Vec4 } from 'playcanvas';
 
-class ViewportApplication extends pc.Application {
-    constructor(canvas, options) {
+let time;
+const rect = new Vec4(0, 0, 1, 1);
+
+class ViewportApplication extends Application {
+    editorSettings!: Record<string, unknown>;
+
+    redraw = false;
+
+    constructor(
+        canvas: HTMLCanvasElement,
+        options: ConstructorParameters<typeof Application>[1] & { editorSettings?: Record<string, unknown> }
+    ) {
         super(canvas, options);
 
         this._inTools = true;
         for (const system of this.systems.list) {
-            system._inTools = true;
+            (system as { _inTools: boolean })._inTools = true;
         }
 
         this.setEditorSettings(options.editorSettings);
-        this.sceneSettingsObserver = options.sceneSettingsObserver;
 
         // Draw immediately
         this.redraw = true;
@@ -32,17 +40,17 @@ class ViewportApplication extends pc.Application {
 
             if (cameraEntity.__editorCamera) {
                 const clearColor = this.editorSettings.cameraClearColor;
-                cameraEntity.camera.clearColor = new pc.Color(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
-                if (cameraEntity.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+                cameraEntity.camera.clearColor = new Color(clearColor[0], clearColor[1], clearColor[2], clearColor[3]);
+                if (cameraEntity.camera.projection === PROJECTION_PERSPECTIVE) {
                     cameraEntity.camera.nearClip = this.editorSettings.cameraNearClip || 0.0001;
                     cameraEntity.camera.farClip = this.editorSettings.cameraFarClip;
                     cameraEntity.camera.toneMapping = this.editorSettings.cameraToneMapping;
                     cameraEntity.camera.gammaCorrection = this.editorSettings.cameraGammaCorrection;
                 }
-                showFog = this.editorSettings.showFog;
+                showFog = this.editorSettings.showFog as boolean;
             }
 
-            this.scene.fog.type = showFog ? this.sceneSettingsObserver.get('render.fog') : pc.FOG_NONE;
+            this.scene.fog.type = showFog ? (editor.call('sceneSettings')?.get('render.fog') ?? FOG_NONE) : FOG_NONE;
             cameraEntity.camera.rect = rect;
         }
 
@@ -50,43 +58,48 @@ class ViewportApplication extends pc.Application {
     }
 
     getDt() {
-        const now = (window.performance && window.performance.now) ? performance.now() : Date.now();
+        const now = window.performance && window.performance.now ? performance.now() : Date.now();
         let dt = (now - (time || now)) / 1000.0;
-        dt = pc.math.clamp(dt, 0, 0.1); // Maximum delta is 0.1s or 10 fps.
+        dt = math.clamp(dt, 0, 0.1); // Maximum delta is 0.1s or 10 fps.
         time = now;
         return dt;
     }
 
     makeTick() {
-        const app = this;
-        return function () {
-            requestAnimationFrame(app.tick);
+        return () => {
+            requestAnimationFrame(this.tick);
 
-            pc.app = app;
+            const dt = this.getDt();
 
-            const dt = app.getDt();
+            // the engine's own tick fires 'framerender' every frame, even when no frame is
+            // rendered. unified gsplat rendering depends on it: the gsplat system advances its
+            // streaming from this event (LOD loading and turning gsplat placement changes into
+            // a new world state). this tick replaces the engine's, so fire it here too —
+            // without it, adding/removing/toggling gsplat components after the first one is
+            // never picked up and the viewport renders a stale set of splats.
+            this.fire('framerender');
 
-            if (app.redraw) {
-                app.redraw = editor.call('viewport:keepRendering');
+            if (this.redraw) {
+                this.redraw = editor.call('viewport:keepRendering');
 
-                app.graphicsDevice.updateClientRect();
+                this.graphicsDevice.updateClientRect();
 
                 // Perform ComponentSystem update
                 editor.emit('viewport:preUpdate', dt);
                 editor.emit('viewport:update', dt);
-                app.systems.fire('toolsUpdate', dt);
+                this.systems.fire('toolsUpdate', dt);
                 editor.emit('viewport:postUpdate', dt);
 
                 editor.emit('viewport:gizmoUpdate', dt);
 
-                app.render();
-
+                editor.emit('viewport:preRender');
+                this.render();
                 editor.emit('viewport:postRender');
             }
         };
     }
 
-    setEditorSettings(settings) {
+    setEditorSettings(settings: Record<string, unknown>) {
         this.editorSettings = settings;
         this.redraw = true;
     }

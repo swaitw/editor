@@ -1,8 +1,11 @@
 import { Menu, MenuItem } from '@playcanvas/pcui';
+import { GltfExporter, UsdzExporter } from 'playcanvas';
+
+import { formatShortcut } from '../../common/utils';
 
 editor.once('load', () => {
     let entity = null; // the entity that was clicked on to open the context menu
-    let items = [];   // the current selection
+    let items = []; // the current selection
     const root = editor.call('layout.root');
 
     const legacyScripts = editor.call('settings:project').get('useLegacyScripts');
@@ -17,22 +20,22 @@ editor.once('load', () => {
             return selection;
         }
         return [entity];
-
     };
 
-    const setField = function (field, value) {
+    const setField = function (field: string, value: boolean) {
         const records = [];
 
         for (let i = 0; i < items.length; i++) {
+            const item = items[i];
             records.push({
-                item: items[i],
+                item: item,
                 value: value,
-                valueOld: items[i].get(field)
+                valueOld: item.get(field)
             });
 
-            items[i].history.enabled = false;
-            items[i].set(field, value);
-            items[i].history.enabled = true;
+            item.history.enabled = false;
+            item.set(field, value);
+            item.history.enabled = true;
         }
 
         editor.api.globals.history.add({
@@ -40,25 +43,27 @@ editor.once('load', () => {
             combine: false,
             undo: function () {
                 for (let i = 0; i < records.length; i++) {
-                    const item = records[i].item.latest();
+                    const record = records[i];
+                    const item = record.item.latest();
                     if (!item) {
                         continue;
                     }
 
                     item.history.enabled = false;
-                    item.set(field, records[i].valueOld);
+                    item.set(field, record.valueOld);
                     item.history.enabled = true;
                 }
             },
             redo: function () {
                 for (let i = 0; i < records.length; i++) {
-                    const item = records[i].item.latest();
+                    const record = records[i];
+                    const item = record.item.latest();
                     if (!item) {
                         continue;
                     }
 
                     item.history.enabled = false;
-                    item.set(field, records[i].value);
+                    item.set(field, record.value);
                     item.history.enabled = true;
                 }
             }
@@ -73,6 +78,25 @@ editor.once('load', () => {
 
         const isOneSelected = () => items.length === 1;
         const hasWriteAccess = () => editor.call('permissions:write');
+        const ctrl = editor.call('hotkey:ctrl:string');
+
+        const exportEntity = async (ExporterClass, mimeType, extension, formatName) => {
+            try {
+                const entity = items[0].entity;
+                const exporter = new ExporterClass();
+                const arrayBuffer = await exporter.build(entity);
+
+                const blob = new Blob([arrayBuffer], { type: mimeType });
+                const link = document.createElement('a');
+                link.href = URL.createObjectURL(blob);
+                link.download = `${items[0].get('name') || 'entity'}.${extension}`;
+                link.click();
+                URL.revokeObjectURL(link.href);
+            } catch (err) {
+                console.error(`${formatName} export failed:`, err);
+                editor.call('status:error', `Failed to export ${formatName}: ${err.message}`);
+            }
+        };
 
         menuData.push({
             text: 'New Entity',
@@ -96,7 +120,14 @@ editor.once('load', () => {
             menuData.push({
                 text: 'Template',
                 icon: 'E411',
-                onIsEnabled: isOneSelected,
+                onIsEnabled: () => {
+                    if (isOneSelected()) {
+                        return true;
+                    }
+                    // For multi-select, enable if at least one entity is linked to a template
+                    // For instance, allows "Unlink Template" for multiple entity selection.
+                    return items.some((e) => e.get('template_id'));
+                },
                 onIsVisible: hasWriteAccess,
                 items: editor.call('menu:entities:template')
             });
@@ -120,7 +151,6 @@ editor.once('load', () => {
                     }
                 }
                 return !enabled;
-
             },
             onSelect: function () {
                 setField('enabled', true);
@@ -145,7 +175,6 @@ editor.once('load', () => {
                     }
                 }
                 return disabled;
-
             },
             onSelect: function () {
                 setField('enabled', false);
@@ -153,8 +182,52 @@ editor.once('load', () => {
         });
 
         menuData.push({
+            text: 'Show',
+            icon: 'E117',
+            onIsVisible: function () {
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i];
+                    if (editor.call('entities:visibility:isHidden', item.get('resource_id'))) {
+                        return true;
+                    }
+                }
+                return false;
+            },
+            onSelect: function () {
+                editor.call(
+                    'entities:visibility:set',
+                    items.map((item: any) => item.get('resource_id')),
+                    false
+                );
+            }
+        });
+
+        menuData.push({
+            text: 'Hide',
+            icon: 'E117',
+            class: 'entities-context-menu-hide',
+            onIsVisible: function () {
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i];
+                    if (!editor.call('entities:visibility:isHidden', item.get('resource_id'))) {
+                        return true;
+                    }
+                }
+                return false;
+            },
+            onSelect: function () {
+                editor.call(
+                    'entities:visibility:set',
+                    items.map((item: any) => item.get('resource_id')),
+                    true
+                );
+            }
+        });
+
+        menuData.push({
             text: 'Copy',
             icon: 'E351',
+            shortcut: formatShortcut(`${ctrl}+C`),
             onSelect: function () {
                 editor.call('entities:copy', items);
             }
@@ -163,11 +236,18 @@ editor.once('load', () => {
         menuData.push({
             text: 'Paste',
             icon: 'E348',
+            shortcut: formatShortcut(`${ctrl}+V`),
             onIsVisible: hasWriteAccess,
             onIsEnabled: function () {
                 if (items.length <= 1) {
                     const clipboard = editor.call('clipboard:get');
-                    if (clipboard && clipboard.type === 'entity' && clipboard.branch && clipboard.scene && clipboard.hierarchy) {
+                    if (
+                        clipboard &&
+                        clipboard.type === 'entity' &&
+                        clipboard.branch &&
+                        clipboard.scene &&
+                        clipboard.hierarchy
+                    ) {
                         return true;
                     }
                 }
@@ -182,6 +262,7 @@ editor.once('load', () => {
         menuData.push({
             text: 'Duplicate',
             icon: 'E126',
+            shortcut: formatShortcut(`${ctrl}+D`),
             onIsVisible: hasWriteAccess,
             onIsEnabled: function () {
                 const items = getSelection();
@@ -198,21 +279,19 @@ editor.once('load', () => {
         });
 
         menuData.push({
-            text: 'Delete',
-            icon: 'E124',
-            onIsVisible: hasWriteAccess,
-            onIsEnabled: function () {
-                const root = editor.call('entities:root');
-                for (let i = 0; i < items.length; i++) {
-                    if (items[i] === root) {
-                        return false;
-                    }
+            text: 'Export As...',
+            icon: 'E228',
+            onIsEnabled: () => items.length === 1 && items[0].entity,
+            items: [
+                {
+                    text: 'GLB',
+                    onSelect: () => exportEntity(GltfExporter, 'model/gltf-binary', 'glb', 'GLB')
+                },
+                {
+                    text: 'USDZ',
+                    onSelect: () => exportEntity(UsdzExporter, 'application/octet-stream', 'usdz', 'USDZ')
                 }
-                return true;
-            },
-            onSelect: function () {
-                editor.call('entities:delete', items);
-            }
+            ]
         });
 
         menuData.push({
@@ -226,13 +305,33 @@ editor.once('load', () => {
             }
         });
 
+        menuData.push({
+            text: 'Delete',
+            icon: 'E124',
+            shortcut: formatShortcut('Delete'),
+            onIsVisible: hasWriteAccess,
+            onIsEnabled: function () {
+                const root = editor.call('entities:root');
+                for (let i = 0; i < items.length; i++) {
+                    const item = items[i];
+                    if (item === root) {
+                        return false;
+                    }
+                }
+                return true;
+            },
+            onSelect: function () {
+                editor.call('entities:delete', items);
+            }
+        });
+
         // menu
         menu = new Menu({ items: menuData });
         root.append(menu);
     });
 
     editor.method('entities:contextmenu:add', (data) => {
-        var item = new MenuItem({
+        const item = new MenuItem({
             text: data.text,
             icon: data.icon,
             items: data.items,
@@ -283,5 +382,4 @@ editor.once('load', () => {
     editor.method('entities:contextmenu:entity', () => {
         return entity;
     });
-
 });

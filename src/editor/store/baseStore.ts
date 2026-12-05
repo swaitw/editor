@@ -1,28 +1,32 @@
 import { Label, Container, RadioButton } from '@playcanvas/pcui';
 
-import { bytesToHuman } from '../../common/utils.ts';
+import { bytesToHuman } from '@/common/utils';
 
-const EMPTY_THUMBNAIL_IMAGE = 'https://playcanvas.com/static-assets/images/store-default-thumbnail-480x320.jpg';
+const EMPTY_THUMBNAIL_IMAGE = `${config.url.frontend}static/img/store-default-thumbnail.svg`;
 const STORE_ITEM_PAGE_SIZE = 24;
-const EMPTY_THUMBNAIL_IMAGE_LARGE = 'https://playcanvas.com/static-assets/images/store-default-thumbnail.jpg';
 
 class BaseStore {
-    constructor(args) {
-        this.searchResults = [];
-        this.items = [];
-        this.startItem = 0;
-        this.selectedSortRadioButton = null;
-        this.sortPolicy = 'created';
-        this.sortCallback = null;
-    }
+    searchResults: any = [];
 
-    setItems(items) {
+    items: any[] = [];
+
+    startItem = 0;
+
+    totalCount = 0;
+
+    selectedSortRadioButton: RadioButton | null = null;
+
+    sortPolicy = 'created';
+
+    sortCallback: (() => void) | null = null;
+
+    setItems(items: unknown[]) {
         this.items = items;
     }
 
     // prepare playcanvas store assets for the items details view
     // extract glb data from the sketchfab item
-    prepareStoreAssets(items) {
+    prepareStoreAssets(items: { file?: { filename: string; size: number }; name: string; type: string; id: string }[]) {
         const newItems = [];
         if (!items) {
             return newItems;
@@ -40,12 +44,12 @@ class BaseStore {
         return newItems;
     }
 
-    refreshStore(startItem) {
+    refreshStore(startItem: number) {
         // refresh the store
     }
 
     // build sorting menu item
-    buildSortingMenuItem(root, label, sortPolicy, selected) {
+    buildSortingMenuItem(root: Container, label: string, sortPolicy: string, selected?: boolean) {
         const sortingMenuItem = new Container({ class: 'sorting-menu-item' });
         root.append(sortingMenuItem);
 
@@ -70,4 +74,4 @@ class BaseStore {
     }
 }
 
-export { BaseStore, EMPTY_THUMBNAIL_IMAGE_LARGE, EMPTY_THUMBNAIL_IMAGE, STORE_ITEM_PAGE_SIZE };
+export { BaseStore, EMPTY_THUMBNAIL_IMAGE, STORE_ITEM_PAGE_SIZE };

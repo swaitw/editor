@@ -1,148 +1,63 @@
-import { Element, Button, Label, TextInput, TextAreaInput, BooleanInput, SelectInput, Panel } from '@playcanvas/pcui';
+import { BooleanInput, Container, Element, Label, SelectInput, TextAreaInput, TextInput } from '@playcanvas/pcui';
 
-import { LegacyOverlay } from '../../../common/ui/overlay.ts';
+import { backend, UNSUPPORTED_TIP } from '@/common/backend';
+import { service } from '@/common/supports';
+import { TooltipHandle } from '@/common/tooltips';
+import { config } from '@/editor/config';
+
+import { button } from './components/button';
+import { dialog } from './components/dialog';
+import { spinner } from './components/spinner';
+import { editorUrl } from './tabs';
+
+const UPGRADE_BLOCK = 'Forking a private project needs a paid plan.';
+const FIT_HEIGHT = 'pcui-select-input-fit-height';
+
+// the owner list's margin from its field
+const LIST_GAP = 4;
 
 editor.once('load', () => {
-
     // GLOBAL VARIABLES
-    const blankProject = {
-        name: 'Blank Project',
-        description: 'A new blank project.',
-        image: '/static/platform/images/home/blank_project.png',
-        tags: ['games'],
-        fork_from: null
-    };
-    const modelViewer = {
-        name: 'Model Viewer',
-        description: 'A simple viewer application for any 3D model. Just drop the 3D model into the scene to upload.',
-        image: '/static/platform/images/home/ModelViewer.jpg',
-        tags: ['products'],
-        fork_from: 446385
-    };
-    const vr = {
-        name: 'VR Kit',
-        description: 'An application to get you started quickly creating VR applications in PlayCanvas.',
-        image: '/static/platform/images/home/VR.jpg',
-        tags: ['immersive'],
-        fork_from: 435780
-    };
-
-    // default values for form inputs
+    // the form's values: a kit's, or the project being forked
     const formInputs = {
-        name: blankProject.name,
-        description: blankProject.description,
+        name: '',
+        description: '',
         private: false,
-        legacy: null,
         fork_from: null
     };
 
     let rootUser;
-    let currentUser;
     let newProjectOwner;
-    let selectedKitElement;  // ui element of selected starter kit
-    let newKitData = blankProject;  // will store starterkit metadata to create project
-
-    const starterKits = { 0: blankProject, 446385: modelViewer, 435780: vr };
-    const starterKitDOMElements = [];  // list to store all starterkit DOM elements
+    let newKitData: Record<string, unknown> = {}; // what gets created: the kit's data, or the fork's
+    let forking = null; // the project being forked; null when creating a new project
 
     // UI
-
-    // renders all of the starter kit UIs onto main panel
-    const loadUIKits = () => {
-        // add starter kits
-        for (const [fork, starterkit] of Object.entries(starterKits)) {
-            createStarterKitUI(starterkit, fork, kitsContainer);
-        }
-
-    };
-
-    // helper method to construct UI for starterkit
-    const createStarterKitUI = (starterkit, fork, container) => {
-        // Starter Kit
-        const starterKit = new Element({
-            class: 'starter-kit'
-        });
-        container.dom.appendChild(starterKit.dom);
-        // Blank project selected by default
-        if (starterkit.name === 'Blank Project') {
-            selectedKitElement = starterKit;
-            selectedKitElement.dom.classList.add('selected');
-        }
-
-        starterKit.dom.addEventListener('mouseenter', () => {
-            starterKit.dom.classList.add('hovered');
-        });
-
-        starterKit.dom.addEventListener('click', () => {
-            if (selectedKitElement) {
-                selectedKitElement.dom.classList.remove('selected');
-            }
-
-            selectedKitElement = starterKit;
-            formInputs.name = starterKits[fork].name;
-            formInputs.description = starterKits[fork].description;
-            formInputs.private = false;
-            formInputs.legacy = null;
-            formInputs.fork_from = starterKits[fork].fork_from;
-
-            selectedKitElement.dom.classList.add('selected');
-
-            buildSidebar();  // rebuild sidebar
-        });
-
-        starterKit.dom.addEventListener('mouseleave', () => {
-            starterKit.dom.classList.remove('hovered');
-        });
-
-        // Thumbnail
-        const thumbnail = new Element({
-            class: 'thumbnail'
-        });
-        starterKit.dom.appendChild(thumbnail.dom);
-
-        // Image
-        const image = new Element({
-            dom: 'img'
-        });
-        image.dom.src = starterkit.image;
-        thumbnail.dom.appendChild(image.dom);
-
-        // Overlay
-        const overlay = new Element({
-            class: 'overlay'
-        });
-        thumbnail.dom.appendChild(overlay.dom);
-
-        // Preview Button (ignore for blank project)
-        if (starterkit !== blankProject) {
-            const previewButton = new Button({
-                class: 'preview-button',
-                icon: 'E286',
-                hidden: true
-            });
-            overlay.dom.appendChild(previewButton.element);
-
-            previewButton.on('click', () => {
-                previewProject(starterkit.fork_from);
-            });
-        }
-
-        // Title
-        const title = new Element({
-            dom: 'h4'
-        });
-        title.dom.textContent = starterkit.name;
-        starterKit.dom.appendChild(title.dom);
-
-        // Add starter kit to list of DOM elements
-        starterKitDOMElements.push(starterKit);
-    };
 
     // helper method to build sidebar once data has loaded in
     const buildSidebar = () => {
         // refresh UI if it already exists
-        if (formContent.dom.innerHTML !== '') {
-            formContent.dom.innerHTML = '';
+        formContent.clear();
+        formInputs.private = privateOnly() || (formInputs.private && allowPrivate());
+
+        // forking: the source project first; a blocked fork shows why in place of the form
+        const block = forking && forkBlock(forking);
+        createBtn.enabled = !block;
+        if (forking) {
+            buildForkSource(formContent);
+            if (block) {
+                const reason = new Container({ class: ['pm-callout', 'danger', 'fork-blocked'] });
+                reason.append(new Label({ text: block }));
+                if (block === UPGRADE_BLOCK) {
+                    const upgrade = document.createElement('a');
+                    upgrade.href = `${config.url.home}/upgrade`;
+                    upgrade.target = '_blank';
+                    upgrade.textContent = 'Upgrade';
+                    reason.dom.appendChild(upgrade);
+                }
+                formContent.append(reason);
+                return;
+            }
+            formContent.append(new Label({ class: 'fork-divider', text: 'your copy' }));
         }
 
         // make form groups for relevant inputs
@@ -150,49 +65,100 @@ editor.once('load', () => {
         const textDescription = buildFormGroup('text', 'Description', formContent);
         if (rootUser.organizations.length > 0) {
             buildOrgDropdown(formContent);
+        } else if (forking) {
+            buildOwnerField(formContent);
         }
         const togglePrivate = buildFormGroup('toggle', allowPrivate() ? 'Private' : 'Private (Premium)', formContent);
-        if (formInputs.legacy !== null && currentUser.flags.hasLegacyScripts) {
-            const toggleLegacy = buildFormGroup('toggle', 'Legacy Scripts', formContent);
-            toggleLegacy.on('change', () => {
-                formInputs.legacy = toggleLegacy.value;
-            });
-        }
 
         textName.on('change', () => {
             formInputs.name = textName.value;
         });
         textName.on('focus', () => {
-            textName.element.childNodes[0].select();
+            textName.dom.childNodes[0].select();
         });
         textDescription.on('change', () => {
             formInputs.description = textDescription.value;
         });
         textDescription.on('focus', () => {
-            textDescription.element.childNodes[0].select();
+            textDescription.dom.childNodes[0].select();
         });
         togglePrivate.on('change', () => {
             formInputs.private = togglePrivate.value;
         });
+
+        // forks finish as jobs
+        createBtn.enabled = !!backend().projectCreation && (!formInputs.fork_from || !!backend().jobs);
+        if (createBtn.enabled) {
+            createTooltip.detach();
+        } else {
+            createTooltip.attach(createBtn.dom);
+        }
+    };
+
+    // with no organizations you're the only possible owner, so show it as a plain field, not a one-item dropdown
+    const buildOwnerField = (formContainer) => {
+        const group = new Container({ class: 'form-owner', flex: true, flexDirection: 'column' });
+        formContainer.append(group);
+        group.append(new Label({ text: 'Owner' }));
+        const field = new Container({ class: 'owner-static' });
+        group.append(field);
+        const avatar = new Element({ dom: 'img', class: 'owner-profile' });
+        (avatar.dom as HTMLImageElement).src = `${config.url.api}/users/${rootUser.id}/thumbnail?size=32`;
+        field.append(avatar);
+        field.append(new Label({ class: 'owner-static-name', text: rootUser.full_name || rootUser.username }));
+    };
+
+    // the project being forked: its logo, name, owner and plays
+    const buildForkSource = (parent) => {
+        const source = new Container({ class: 'fork-source' });
+        parent.append(source);
+        const logo = new Element({ dom: 'img', class: 'fork-source-logo' });
+        (logo.dom as HTMLImageElement).src =
+            forking.thumbnails?.m ?? `${config.url.frontend}static/img/blank-project-kit.webp`;
+        (logo.dom as HTMLImageElement).alt = '';
+        source.append(logo);
+        const info = new Container({ class: 'fork-source-info' });
+        source.append(info);
+        info.append(new Label({ class: 'fork-source-eyebrow', text: 'Forking from' }));
+        info.append(new Label({ class: 'fork-source-name', text: forking.name }));
+        const meta = new Container({ class: 'fork-source-meta' });
+        info.append(meta);
+        const avatar = new Element({ dom: 'img', class: 'fork-source-avatar' });
+        (avatar.dom as HTMLImageElement).src = `${config.url.api}/users/${forking.owner_id}/thumbnail?size=32`;
+        meta.append(avatar);
+        // the owner's display name, as on the cards and in the owner picker; the username until it loads
+        const ownerLabel = new Label({ text: forking.owner?.username ?? forking.owner ?? '' });
+        meta.append(ownerLabel);
+        const known = [rootUser, ...(rootUser.organizations ?? [])].find((u) => u.id === forking.owner_id);
+        if (known) {
+            ownerLabel.text = known.full_name || known.username;
+        } else {
+            editor.call('users:loadOne', forking.owner_id, (user) => {
+                ownerLabel.text = user.full_name || user.username;
+            });
+        }
+        if (forking.primary_app_url) {
+            meta.append(
+                new Label({ class: 'fork-source-plays', text: `${(forking.plays ?? 0).toLocaleString()} plays` })
+            );
+        }
     };
 
     // helper method to construct UI for different form groups
-    const buildFormGroup = (type, label, container) => {
-        const formGroupStyling = {
-            'display': 'flex',
-            'flex-direction': type !== 'toggle' ? 'column' : 'row',
-            'justify-content': type !== 'toggle' ? 'start' : 'space-between'
-        };
-        const formGroup = new Element();
-        Object.assign(formGroup.style, formGroupStyling);
-        container.dom.appendChild(formGroup.dom);
+    const buildFormGroup = (type, label, formContainer) => {
+        const formGroup = new Container({
+            flex: true,
+            flexDirection: type !== 'toggle' ? 'column' : 'row',
+            justifyContent: type !== 'toggle' ? 'start' : 'space-between'
+        });
+        formContainer.append(formGroup);
 
         switch (type) {
             case 'text': {
                 const labelElement = new Label({
                     text: label
                 });
-                formGroup.dom.appendChild(labelElement.element);
+                formGroup.append(labelElement);
 
                 let textInput;
                 if (label === 'Name') {
@@ -208,48 +174,46 @@ editor.once('load', () => {
                         renderChanges: true,
                         height: 100
                     });
-                    textInput.element.id = 'description';
+                    textInput.dom.id = 'description';
                 }
 
-                formGroup.dom.appendChild(textInput.element);
-                return textInput;  // return element
+                formGroup.append(textInput);
+                return textInput;
             }
 
             case 'toggle': {
                 const labelElement = new Label({
                     text: label
                 });
-                formGroup.dom.appendChild(labelElement.element);
+                formGroup.append(labelElement);
 
                 const toggleElement = new BooleanInput({
                     type: 'toggle',
-                    value: false,
-                    enabled: allowPrivate()
+                    value: formInputs.private,
+                    enabled: allowPrivate() && !privateOnly()
                 });
-                formGroup.dom.appendChild(toggleElement.element);
-                return toggleElement;  // return element
+                formGroup.append(toggleElement);
+                return toggleElement;
             }
         }
     };
 
     // helper method to construct organizations dropdown
-    const buildOrgDropdown = (container) => {
-        let possibleOwners = [...rootUser.organizations];
-        possibleOwners.unshift(rootUser);
+    const buildOrgDropdown = (formContainer) => {
+        let possibleOwners = [rootUser, ...rootUser.organizations].filter(canOwn);
 
-        const formGroupStyling = {
-            'display': 'flex',
-            'flex-direction': 'column',
-            'justify-content': 'space-between'
-        };
-        const ownerContainer = new Element({ class: 'form-owner' });
-        Object.assign(ownerContainer.style, formGroupStyling);
-        container.dom.appendChild(ownerContainer.dom);
+        const ownerContainer = new Container({
+            class: 'form-owner',
+            flex: true,
+            flexDirection: 'column',
+            justifyContent: 'space-between'
+        });
+        formContainer.append(ownerContainer);
 
         const ownerLabel = new Label({
             text: 'Owner'
         });
-        ownerContainer.dom.appendChild(ownerLabel.element);
+        ownerContainer.append(ownerLabel);
 
         const ownerDropdown = new SelectInput({
             class: 'owner-dropdown',
@@ -259,17 +223,36 @@ editor.once('load', () => {
             value: newProjectOwner.id,
             renderChanges: true
         });
-        ownerContainer.dom.appendChild(ownerDropdown.element);
+        ownerContainer.append(ownerDropdown);
 
-        const ownerDropdownContainer = ownerDropdown.element.querySelector('.pcui-select-input-container-value');
+        const ownerDropdownContainer = ownerDropdown.dom.querySelector('.pcui-select-input-container-value');
         const ownerDropdownSelectedProfile = new Element({
             dom: 'img',
             class: 'owner-profile'
         });
-        ownerDropdownSelectedProfile.element.src = `${config.url.api}/users/${newProjectOwner.id}/thumbnail?size=32`;
+        ownerDropdownSelectedProfile.dom.src = `${config.url.api}/users/${newProjectOwner.id}/thumbnail?size=32`;
         ownerDropdownContainer.appendChild(ownerDropdownSelectedProfile.dom);
 
-        const ownerDropdownList = ownerDropdown.element.querySelector('.pcui-select-input-container-value .pcui-select-input-list');
+        const ownerDropdownList = ownerDropdown.dom.querySelector(
+            '.pcui-select-input-container-value .pcui-select-input-list'
+        );
+
+        // pcui only flips the list up when it would leave the window, but the form scrolls and clips it first
+        const open = ownerDropdown.open.bind(ownerDropdown);
+        ownerDropdown.open = () => {
+            open();
+            const list = ownerDropdownList as HTMLElement;
+            const form = formContainer.dom.getBoundingClientRect();
+            const field = ownerDropdown.dom.getBoundingClientRect();
+            const h = list.offsetHeight + LIST_GAP;
+            const below = Math.min(form.bottom, window.innerHeight) - field.bottom;
+            const up = h > below && h <= field.top - Math.max(form.top, 0);
+            ownerDropdown.class[up ? 'add' : 'remove'](FIT_HEIGHT);
+            if (h > below && !up) {
+                list.style.maxHeight = `${below - LIST_GAP * 2}px`;
+            }
+        };
+
         let imageContainer;
         for (let i = 0; i < possibleOwners.length; i++) {
             const dropdownOption = ownerDropdownList.childNodes[i];
@@ -279,167 +262,143 @@ editor.once('load', () => {
                 class: 'owner-profile'
             });
             dropdownOption.appendChild(imageContainer.dom);
-            imageContainer.element.src = `${config.url.api}/users/${possibleOwners[i].id}/thumbnail?size=32`;
+            imageContainer.dom.src = `${config.url.api}/users/${possibleOwners[i].id}/thumbnail?size=32`;
         }
 
         ownerDropdown.on('change', () => {
-            const oldOwner = newProjectOwner;
-            newProjectOwner = possibleOwners.filter(org => org.id === ownerDropdown.value)[0];
-            if (oldOwner !== newProjectOwner) {
-                possibleOwners = [];  // reset possible owners list
-                buildSidebar();  // rebuild sidebar on owner change
+            // the old dropdown fires again, with no owner, as the rebuild destroys it
+            const owner = possibleOwners.find((org) => org.id === ownerDropdown.value);
+            if (!owner || owner === newProjectOwner) {
+                return;
             }
+            newProjectOwner = owner;
+
+            // rebuild once pcui has finished the pick, which still touches this dropdown after the change event
+            queueMicrotask(() => {
+                possibleOwners = []; // reset possible owners list
+                buildSidebar();
+            });
         });
     };
 
     // helper method to toggle AJAX loader in create project button
-    const toggleLoader = (toggle) => {
-        if (toggle) {
-            createBtn.text = '';
-            loader.element.style.display = 'block';
-        } else {
-            loader.element.style.display = 'none';
-            createBtn.text = 'CREATE';
-        }
+    const toggleLoader = (loading: boolean) => {
+        createBtn.text = loading ? '' : createLabel();
+
+        // setting text replaces the button's children, so put the spinner back
+        createBtn.dom.appendChild(loader.dom);
+        loader.hidden = !loading;
     };
 
-    // overlay
-    const root = editor.call('layout.root');
-    const overlay = new LegacyOverlay();
-    overlay.clickable = false;
-    overlay.hidden = true;
-    overlay.class.add('picker-project-new');
-    root.append(overlay);
-
-    // main panel
-    const panel = new Panel({
-        headerText: 'NEW PROJECT'
-    });
-    overlay.append(panel);
-
-    // playcanvas icon
-    const playcanvasIcon = new Element({
-        class: 'playcanvas-icon'
-    });
-    panel.header.append(playcanvasIcon);
-
-    // close button
-    const btnClose = new Button({
-        class: 'close',
-        icon: 'E132'
-    });
-    btnClose.on('click', () => {
-        overlay.hidden = true;
-    });
-    panel.header.append(btnClose);
-
-    // container
-    const container = new Element({
-        class: 'modal-new-project-container'
-    });
-    panel.append(container);
+    // the shared dialog frame at its large size: kits on the left, the form and footer in a column on the right
+    const { overlay, panel, footer } = dialog({ title: 'NEW PROJECT', class: 'picker-project-new', size: 'lg' });
 
     // main view
-    const mainView = new Element({
+    const mainView = new Container({
         class: 'modal-new-project-main-view'
     });
-    container.dom.appendChild(mainView.dom);
-
-    // kits container
-    const kitsContainer = new Element({
-        class: 'modal-new-project-kits-container'
-    });
-    mainView.dom.appendChild(kitsContainer.dom);
+    panel.append(mainView);
 
     // sidebar
-    const sidebar = new Element({
+    const sidebar = new Container({
         class: 'modal-new-project-sidebar'
     });
-    container.dom.appendChild(sidebar.dom);
+    panel.append(sidebar);
 
     // form content
-    const formContent = new Element({
+    const formContent = new Container({
         class: 'modal-new-project-form-content'
     });
-    sidebar.dom.appendChild(formContent.dom);
+    sidebar.append(formContent);
 
-    // add create button
-    const createBtnContainer = new Element({
-        class: 'create-btn-container'
+    // the dialog's footer holds the buttons; it sits under the form on desktop and pins to the sheet on phones
+    footer.class.add('create-btn-container');
+
+    const cancelBtn = button({ kind: 'secondary', text: 'Cancel' });
+    cancelBtn.on('click', () => {
+        overlay.hidden = true;
     });
-    sidebar.dom.appendChild(createBtnContainer.dom);
+    footer.append(cancelBtn);
 
-    const createBtn = new Button({
-        class: 'create-btn',
-        text: 'CREATE'
-    });
-    createBtnContainer.dom.appendChild(createBtn.element);
+    const createBtn = button({ kind: 'primary', text: 'Create project' });
+    footer.append(createBtn);
+    const createTooltip = TooltipHandle.make({ root: overlay.dom, ...UNSUPPORTED_TIP, align: 'bottom' });
 
-    // attach listener to create button
+    // attach listener to create button; clicks while it's busy are ignored, so nothing is made twice
     createBtn.on('click', () => {
+        if (!loader.hidden) {
+            return;
+        }
         toggleLoader(true);
         newKitData.owner = newProjectOwner.username;
         newKitData.name = formInputs.name;
         newKitData.description = formInputs.description;
         newKitData.private = formInputs.private;
-        newKitData.settings = {
-            useLegacyScripts: formInputs.legacy === null ? false : formInputs.legacy,
-            vr: false
-        };
         newKitData.fork_from = formInputs.fork_from;
         createNewProject();
     });
 
-    const loader = new Element({
-        class: 'loader'
-    });
-    loader.element.style.display = 'none';  // hide loader by default
-    createBtnContainer.dom.appendChild(loader.dom);
+    // spinner sits inside the create button while it's busy
+    const loader = spinner({ hidden: true });
+    createBtn.dom.appendChild(loader.dom);
 
     // CONTROLLERS
 
-    // retrieves list of all starter kits through API call
-    const loadStarterKits = () => {
-        editor.call('projects:listStarterKits', (rawKits) => {
-            rawKits.forEach((rawkit) => {
-                const starterkit = processProject(rawkit);
-                const forkFrom = starterkit.fork_from;
-                starterKits[forkFrom] = starterkit;
-            });
-
-            if (kitsContainer.dom) {
-                loadUIKits();
-            }
-        });
-    };
+    const createLabel = () => (forking ? 'Fork project' : 'Create project');
 
     // handles the flow for project creation as well as managing error and loading states
     const createNewProject = () => {
         const data = newKitData;
 
+        // with `here` a new project opens in this tab once it's made, the loader staying while the tab leaves;
+        // otherwise, as for a fork, the confirmation offers it in its own tab
+        const done = (id) => {
+            if (!forking && editor.call('picker:project:new:here')) {
+                location.assign(editorUrl(id));
+                return;
+            }
+            toggleLoader(false);
+            editor.call('picker:project:newProjectConfirmation', id);
+            overlay.hidden = true; // close new project modal
+        };
+
+        // an empty project has no job: it's ready once the messenger says it was created, which can
+        // come before the create replies, so listen from the start
         let evt;
-        editor.call('projects:create', data, (result) => {
-            if (!data.fork_from) {
-                editor.call('projects:getOne', result.id, (newProject) => {
-                    if (newProject) {
-                        result = newProject;
+        let created = null;
+        const heard = new Map();
+        const ready = (msg) => {
+            evt.unbind();
+            if (msg.status && msg.status !== 'success') {
+                toggleLoader(false);
+                editor.call('picker:project:buildAlert', sidebar, msg.error ?? 'Could not create the project');
+                return;
+            }
+            done(created);
+        };
+        if (!data.fork_from) {
+            evt = editor.on('messenger:project.create', (msg) => {
+                if (created === null) {
+                    heard.set(msg.project_id, msg);
+                } else if (msg.project_id === created) {
+                    ready(msg);
+                }
+            });
+        }
+
+        editor.call(
+            'projects:create',
+            data,
+            (result) => {
+                if (!data.fork_from) {
+                    created = result.id;
+                    if (heard.has(created)) {
+                        ready(heard.get(created));
                     }
+                    return;
+                }
 
-                    evt = editor.on('messenger:project.create', (msg) => {
-                        if (msg.project_id !== result.id) {
-                            return;
-                        }
-                        evt.unbind();
-                        result.disabled = false;
-
-                        toggleLoader(false);
-
-                        // open confirmation modal
-                        editor.call('picker:project:newProjectConfirmation', result.id);
-                        overlay.hidden = true;  // close new project modal
-                    });
-                });
-            } else {
+                // every other kit is a fork: wait for the fork job, then offer to open the project
                 const jobId = result.id;
 
                 evt = editor.on('messenger:job.update', (msg) => {
@@ -447,48 +406,42 @@ editor.once('load', () => {
                         evt.unbind();
 
                         // get job
-                        editor.api.globals.rest.jobs.jobGet({ jobId: msg.job.id })
-                        .on('load', (status, response) => {
-                            const job = response.data;
-
-                            // handle job error
-                            if (job.status === 'error') {
-                                editor.call('picker:project:buildAlert', mainView, job.messages[0]);
-                            } else {
-                                window.open(`/editor/project/${job.forked_id}`);
-                            }
-
-                            toggleLoader(false);
-                        });
+                        // the job's status sits on the job; the fork's id sits in its data
+                        service('jobs')
+                            .jobGet({ jobId: msg.job.id })
+                            .on('load', (status, job) => {
+                                if (job.status === 'error') {
+                                    toggleLoader(false);
+                                    editor.call('picker:project:buildAlert', sidebar, job.messages[0]);
+                                } else {
+                                    done(job.data.forked_id);
+                                }
+                            });
                     }
                 });
+            },
+            (err) => {
+                // unsubscribe from messenger job.update
+                if (evt) {
+                    evt.unbind();
+                }
+
+                toggleLoader(false);
+
+                // a failed request can come back without a message
+                if (typeof err !== 'string' || !err) {
+                    err = 'Could not create the project';
+                }
+
+                if (err === 'Disk allowance exceeded') {
+                    editor.call('picker:project:buildAlert', sidebar, err, true, 'UPGRADE', {
+                        url: `${config.url.home}/upgrade`
+                    });
+                } else {
+                    editor.call('picker:project:buildAlert', sidebar, err);
+                }
             }
-        }, (err) => {
-            // unsubscribe from messenger job.update
-            if (data.fork_from && evt) {
-                evt.unbind();
-            }
-
-            toggleLoader(false);
-
-            if (err === 'Disk allowance exceeded') {
-                editor.call('picker:project:buildAlert', mainView, err, true, 'UPGRADE', { url: `${config.url.home}/upgrade` });
-            } else {
-                editor.call('picker:project:buildAlert', mainView, err);
-            }
-        });
-
-        newKitData = blankProject;  // restart new kit data
-    };
-
-    // handles clicks on preview button on starter kits
-    const previewProject = (project_id) => {
-        editor.call('projects:getOne', project_id, (response) => {
-            const previewURL = response.primary_app_url;
-            window.open(previewURL, '_blank');
-        }, (err) => {
-            editor.call('picker:project:buildAlert', mainView, err);
-        });
+        );
     };
 
     // LOCAL UTILS
@@ -498,62 +451,95 @@ editor.once('load', () => {
         return newProjectOwner.plan_type !== 'free';
     };
 
-    // helper method to process a project according to required schema
-    const processProject = (raw) => {
-        return {
-            name: raw.name,
-            description: raw.description,
-            image: raw.thumbnails.m,
-            tags: raw.tags,
-            fork_from: raw.project_id
-        };
+    // a plan that allows no public projects makes every project private
+    const privateOnly = () => newProjectOwner.limits?.maxPublicProjects === 0;
+
+    // free accounts can't own a fork of a private project
+    const canOwn = (owner) => !forking?.private || owner.plan_type !== 'free';
+
+    // why a project can't be forked, matching playcanvas.com; null when it can
+    const forkBlock = (project) => {
+        if (project.settings?.useLegacyScripts && !config.self.flags?.hasLegacyScripts) {
+            return "This project uses legacy scripts, so it can't be forked.";
+        }
+        if (project.private_source_assets && project.access_level !== 'write' && project.access_level !== 'admin') {
+            const owner = project.owner?.username ?? project.owner ?? 'the owner';
+            return `The owner keeps this project's source assets private, so only people who can edit it can fork it. Ask ${owner} for edit access.`;
+        }
+        if (!canOwn(newProjectOwner)) {
+            return UPGRADE_BLOCK;
+        }
+        return null;
     };
 
+    // helper method to process a project according to required schema
     // EVENTS
 
-    // load and show data
-    overlay.on('show', () => {
-        // open picker
-        editor.emit('picker:open', 'project-new');
-
-        loadStarterKits();
-
-        if (editor.call('viewport:inViewport')) {
-            editor.emit('viewport:hover', false);
-        }
-    });
-
-    // clean up
+    // dialog() reports it open and closed, so hotkeys and the viewport leave it alone
     overlay.on('hide', () => {
-        if (kitsContainer) {
-            kitsContainer.destroy();
-        }  // delete all starter kit UI
-        editor.emit('picker:close', 'project-new');  // close panel
-
         editor.call('picker:project:hideAlerts');
-
-        if (editor.call('viewport:inViewport')) {
-            editor.emit('viewport:hover', true);
-        }
     });
 
-    // prevent viewport hovering when the picker is shown
-    editor.on('viewport:hover', (state) => {
-        if (state && !overlay.hidden) {
-            setTimeout(() => {
-                editor.emit('viewport:hover', false);
-            }, 0);
-        }
+    // the fork dialog is the sidebar alone, without the kit grid
+    const setMode = (project) => {
+        forking = project;
+        panel.headerText = project ? 'FORK PROJECT' : 'NEW PROJECT';
+        mainView.hidden = !!project;
+        overlay.class[project ? 'add' : 'remove']('fork');
+        // the fork form has no kit grid, so it takes the small frame, sized to its content
+        overlay.class[project ? 'remove' : 'add']('size-lg');
+        overlay.class[project ? 'add' : 'remove']('size-sm');
+        createBtn.text = createLabel();
+        createBtn.dom.appendChild(loader.dom);
+        editor.call('picker:project:hideAlerts');
+    };
+
+    // displays the fork dialog for a project; the owner defaults to you, else its organization, else a paid one
+    editor.method('picker:project:fork', (project) => {
+        editor.call('users:loadOne', config.self.id, (self) => {
+            editor.call('projects:getOne', project.id, (full) => {
+                rootUser = self;
+                setMode(full);
+                const orgs = self.organizations ?? [];
+                newProjectOwner =
+                    [self, orgs.find((o) => o.id === full.owner_id), ...orgs].filter(Boolean).find(canOwn) ?? self;
+                Object.assign(formInputs, {
+                    name: full.name,
+                    description: full.description ?? '',
+                    private: !!full.private,
+                    fork_from: full.id
+                });
+                newKitData = { ...formInputs };
+                buildSidebar();
+                overlay.hidden = false;
+            });
+        });
     });
 
-    // displays the new project modal
-    editor.method('picker:project:newProject', () => {
-        rootUser = editor.call('picker:project:cms:rootUser');
-        currentUser = editor.call('picker:project:cms:currentUser');
-        newProjectOwner = currentUser;
-        formInputs.legacy = currentUser.flags.hasLegacyScripts ? false : null;
+    // the projects page's New project: its kit grid fills the main view beside this form
+    editor.method('picker:project:new:mainView', () => mainView);
+
+    // opens the form for a new project from a kit; data is what gets created, with the form's values on top
+    editor.method('picker:project:new:open', ({ rootUser: root, owner, values, data }) => {
+        setMode(null);
+        rootUser = root;
+        newProjectOwner = owner;
+        Object.assign(formInputs, values);
+        newKitData = data;
         buildSidebar();
         overlay.hidden = false;
     });
 
+    // a kit was picked: its name, description and source fill the form, and its data is what gets created
+    editor.method('picker:project:new:select', (values, data) => {
+        Object.assign(formInputs, values);
+        newKitData = data;
+        buildSidebar();
+    });
+
+    editor.method('picker:project:new:values', () => ({ ...formInputs }));
+
+    editor.method('picker:project:new:close', () => {
+        overlay.hidden = true;
+    });
 });

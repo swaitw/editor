@@ -1,3 +1,5 @@
+import { config } from '@/editor/config';
+
 editor.once('load', () => {
     let userData = null;
 
@@ -12,31 +14,41 @@ editor.once('load', () => {
         const data = connection.get('user_data', `${sceneId}_${userId}`);
 
         // error
-        data.on('error', (err) => {
+        data.on('error', (err: unknown) => {
             editor.emit('realtime:userdata:error', err);
+        });
+
+        // register op listener once (outside load to avoid duplicates on re-fetch)
+        data.on('op', (ops, local) => {
+            if (local) {
+                return;
+            }
+
+            for (let i = 0; i < ops.length; i++) {
+                const op = ops[i];
+                if (op.p[0]) {
+                    editor.emit(`realtime:userdata:${userId}:op:${op.p[0]}`, op);
+                }
+            }
         });
 
         // ready to sync
         data.on('load', () => {
-            // notify of operations
-            data.on('op', (ops, local) => {
-                if (local) {
-                    return;
-                }
+            if (!data.type) {
+                return;
+            }
 
-                for (let i = 0; i < ops.length; i++) {
-                    if (ops[i].p[0]) {
-                        editor.emit(`realtime:userdata:${userId}:op:${ops[i].p[0]}`, ops[i]);
-                    }
-                }
-            });
-
-            // notify of scene load
             editor.emit(`userdata:${userId}:raw`, data.data);
         });
 
-        // subscribe for realtime events
-        data.subscribe();
+        // subscribe for realtime events. the server rejects user data for a scene it has not loaded,
+        // and the relay can report who is online before our own scene doc loads, so wait for that
+        if (editor.call('realtime:scene')?.loaded) {
+            data.subscribe();
+        } else {
+            const evt = editor.once('scene:raw', () => data.subscribe());
+            data.once('destroy', () => evt.unbind());
+        }
 
         if (data.data) {
             editor.emit(`userdata:${userId}:raw`, data.data);
@@ -45,15 +57,23 @@ editor.once('load', () => {
         return data;
     });
 
+    // destroy user data when the connection drops. sharedb keeps a subscribe or op that was still in
+    // flight, resends it on reconnect before the scene has loaded, and only finishes the destroy after
+    // that, so take a doc with anything pending off the connection now
+    const destroyDisconnected = (data) => {
+        data.destroy();
+        if (data.hasPending()) {
+            data.connection._destroyDoc(data);
+        }
+    };
+
+    editor.method('realtime:userdata:destroy:disconnected', destroyDisconnected);
+
     // write userdata operations
-    editor.method('realtime:userdata:op', (op) => {
-        if (!editor.call('permissions:read') || !userData) {
+    editor.method('realtime:userdata:op', (op: unknown) => {
+        if (!editor.call('permissions:read') || !userData || !userData.type) {
             return;
         }
-
-        // console.trace();
-        // console.log('out: [ ' + Object.keys(op).filter(function(i) { return i !== 'p' }).join(', ') + ' ]', op.p.join('.'));
-        // console.log(op)
 
         userData.submitOp([op]);
     });
@@ -72,7 +92,7 @@ editor.once('load', () => {
 
     editor.on('realtime:disconnected', () => {
         if (userData) {
-            userData.destroy();
+            destroyDisconnected(userData);
             userData = null;
         }
     });
@@ -89,5 +109,4 @@ editor.once('load', () => {
             loadUserData();
         }
     });
-
 });

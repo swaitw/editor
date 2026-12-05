@@ -1,20 +1,17 @@
+import type { EventHandle, Observer } from '@playcanvas/observer';
 import { Panel, Container, Button } from '@playcanvas/pcui';
 
-import { ModelAssetInspectorMeshInstances } from './model-mesh-instances.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { ModelAssetInspectorMeshInstances } from './model-mesh-instances';
 
 const CLASS_ROOT = 'asset-model-inspector';
 const CLASS_AUTO_UNWRAP_PROGRESS = `${CLASS_ROOT}-auto-unwrap-progress`;
 const CLASS_AUTO_UNWRAP_PADDING = `${CLASS_ROOT}-auto-unwrap-padding`;
+const CLASS_META_ATTRIBUTES = `${CLASS_ROOT}-meta-attributes`;
 
-/**
- * @type {Attribute[]}
- */
-const META_ATTRIBUTES = [
+const META_ATTRIBUTES: Attribute[] = [
     {
         label: 'Vertices',
         alias: 'vertices',
@@ -58,10 +55,7 @@ const META_ATTRIBUTES = [
     }
 ];
 
-/**
- * @type {Attribute[]}
- */
-const PIPELINE_ATTRIBUTES = [
+const PIPELINE_ATTRIBUTES: Attribute[] = [
     {
         label: 'UV1',
         path: 'meta.attributes.texCoord1',
@@ -69,10 +63,7 @@ const PIPELINE_ATTRIBUTES = [
     }
 ];
 
-/**
- * @type {Attribute[]}
- */
-const UNWRAP_ATTRIBUTES = [
+const UNWRAP_ATTRIBUTES: Attribute[] = [
     {
         label: 'Padding',
         alias: 'padding',
@@ -89,7 +80,7 @@ const UNWRAP_ATTRIBUTES = [
     }
 ];
 
-const DOM = parent => [
+const DOM = (parent) => [
     {
         root: {
             metaPanel: new Panel({
@@ -174,7 +165,37 @@ const DOM = parent => [
 ];
 
 class ModelAssetInspector extends Container {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _assets: Observer[] | null;
+
+    _assetEvents: EventHandle[];
+
+    _unwrapProgress: number[];
+
+    _hasVisited: boolean;
+
+    _metaPanel: Panel;
+
+    _metaAttributesInspector: AttributesInspector;
+
+    _pipelinePanel: Panel;
+
+    _pipelineAttributesInspector: AttributesInspector;
+
+    _unwrapContainer: Container;
+
+    _unwrapAttributesInspector: AttributesInspector;
+
+    _btnAutoUnwrap: Button;
+
+    _btnCancelAutoUnwrap: Button;
+
+    _meshInstancesPanel: Panel;
+
+    _meshInstances: ModelAssetInspectorMeshInstances;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
 
         super(args);
@@ -224,7 +245,6 @@ class ModelAssetInspector extends Container {
     _resetAutoUnwrap() {
         this._unwrapProgress = [];
 
-
         this._btnAutoUnwrap.hidden = false;
         this._btnCancelAutoUnwrap.hidden = true;
         this._unwrapAttributesInspector.getField('progress').parent.hidden = true;
@@ -232,8 +252,8 @@ class ModelAssetInspector extends Container {
         this._unwrapAttributesInspector.getField('progress').value = 0;
     }
 
-    _formatMetaAttribute(attribute) {
-        const total = this._assets.map(asset => asset.get(attribute)).reduce((a, b) => a + b, 0);
+    _formatMetaAttribute(attribute: string) {
+        const total = this._assets.map((asset) => asset.get(attribute)).reduce((a, b) => a + b, 0);
         const formattedTotal = total.toLocaleString();
         this._metaAttributesInspector.getField(attribute).values = this._assets.map((asset) => {
             return formattedTotal;
@@ -251,7 +271,8 @@ class ModelAssetInspector extends Container {
 
         const text = Object.keys(metaAttributes).join(', ');
         const field = this._metaAttributesInspector.getField('meta.attributes');
-        field.values = this._assets.map(asset => text);
+        field.values = this._assets.map((asset) => text);
+        field.parent.class.add(CLASS_META_ATTRIBUTES);
     }
 
     _formatMetaAttributeMeshCompression() {
@@ -260,12 +281,11 @@ class ModelAssetInspector extends Container {
             none: 'Disabled',
             draco: 'Draco'
         };
-        const text =
-            Array.from(new Set(this._assets.map(asset => asset.get(attribute))))
-            .map(v => names[v] || v)
+        const text = Array.from(new Set(this._assets.map((asset) => asset.get(attribute))))
+            .map((v) => names[v] || v)
             .join(', ');
         const field = this._metaAttributesInspector.getField(attribute);
-        field.values = this._assets.map(asset => text);
+        field.values = this._assets.map((asset) => text);
     }
 
     _formatUV1Attribute() {
@@ -274,18 +294,21 @@ class ModelAssetInspector extends Container {
             return asset.get('meta.attributes.texCoord1');
         });
         const uv1Options = ['unavailable', 'available', 'various'];
-        const uv1FieldValue = assetsTexCoord1Values.reduce((prev, curr) => {
-            if ((curr ? 1 : 0) === prev) {
-                return prev;
-            }
-            return 2;
-        }, this._assets[0].get('meta.attributes.texCoord1') ? 1 : 0);
+        const uv1FieldValue = assetsTexCoord1Values.reduce(
+            (prev, curr) => {
+                if ((curr ? 1 : 0) === prev) {
+                    return prev;
+                }
+                return 2;
+            },
+            this._assets[0].get('meta.attributes.texCoord1') ? 1 : 0
+        );
         uv1Field.values = this._assets.map((value) => {
             return uv1Options[uv1FieldValue];
         });
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._assets = assets;
         this._metaAttributesInspector.link(assets);
@@ -310,33 +333,39 @@ class ModelAssetInspector extends Container {
 
         this._assets.forEach((asset, index) => {
             this._unwrapProgress.push(0);
-            this._assetEvents.push(editor.on(`assets:model:unwrap:progress:${asset.get('id')}`, (progress) => {
-                this._unwrapProgress[index] = progress;
-                const totalProgress = this._unwrapProgress.reduce((total, curr) => total + curr, 0) / this._assets.length;
-                this._unwrapAttributesInspector.getField('progress').value = totalProgress;
-            }));
+            this._assetEvents.push(
+                editor.on(`assets:model:unwrap:progress:${asset.get('id')}`, (progress) => {
+                    this._unwrapProgress[index] = progress;
+                    const totalProgress =
+                        this._unwrapProgress.reduce((total, curr) => total + curr, 0) / this._assets.length;
+                    this._unwrapAttributesInspector.getField('progress').value = totalProgress;
+                })
+            );
         });
 
-        this._assetEvents.push(editor.on('assets:model:unwrap', (asset) => {
-            const assetIndex = this._assets.indexOf(asset);
-            if (assetIndex === -1) {
-                return;
-            }
-            META_ATTRIBUTES.forEach((attribute) => {
-                if (!['meta.attributes', 'meta.meshCompression'].includes(attribute.path)) {
-                    this._formatMetaAttribute(attribute.path);
+        this._assetEvents.push(
+            editor.on('assets:model:unwrap', (asset) => {
+                const assetIndex = this._assets.indexOf(asset);
+                if (assetIndex === -1) {
+                    return;
                 }
-            });
-            this._formatMetaAttributesAttribute();
-            this._formatMetaAttributeMeshCompression();
-            this._formatUV1Attribute();
-            this._resetAutoUnwrap();
-        }));
+                META_ATTRIBUTES.forEach((attribute) => {
+                    if (!['meta.attributes', 'meta.meshCompression'].includes(attribute.path)) {
+                        this._formatMetaAttribute(attribute.path);
+                    }
+                });
+                this._formatMetaAttributesAttribute();
+                this._formatMetaAttributeMeshCompression();
+                this._formatUV1Attribute();
+                this._resetAutoUnwrap();
+            })
+        );
 
         this._meshInstancesPanel.hidden = assets.length > 1;
         let hidePipelinePanel = false;
         for (let i = 0; i < assets.length; i++) {
-            if (assets[i].get('file.filename').match(/.*\.glb$/)) {
+            const asset = assets[i];
+            if (asset.get('file.filename').match(/.*\.glb$/)) {
                 hidePipelinePanel = true;
                 break;
             }
@@ -352,7 +381,7 @@ class ModelAssetInspector extends Container {
         this._pipelineAttributesInspector.unlink();
         this._meshInstances.unlink();
         this._assets = [];
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents = [];
         this._unwrapProgress = [];
     }

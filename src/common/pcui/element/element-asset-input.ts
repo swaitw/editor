@@ -1,12 +1,13 @@
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element, Label, Container, Button, BindingObserversToElement } from '@playcanvas/pcui';
 
-import { AssetThumbnail } from './element-asset-thumbnail.ts';
-import { CLASS_MULTIPLE_VALUES } from '../constants.ts';
+import type { AssetObserver } from '@/editor-api';
 
-/**
- * @import { ObserverList } from '@playcanvas/observer';
- * @import { ElementArgs } from '@playcanvas/pcui';
- */
+import { acceptsAssetDropType } from '../compat-utils';
+import { CLASS_MULTIPLE_VALUES } from '../constants';
+
+import { AssetThumbnail } from './element-asset-thumbnail';
 
 const CLASS_ASSET_INPUT = 'pcui-asset-input';
 const CLASS_ASSET_INPUT_THUMB = 'pcui-asset-input-thumb';
@@ -17,40 +18,73 @@ const CLASS_ASSET_INPUT_EDIT = 'pcui-asset-input-edit';
 const CLASS_ASSET_INPUT_REMOVE = 'pcui-asset-input-remove';
 
 /**
- * @typedef AssetInputArgs
- * @property {ObserverList} [assets] - The assets observer list.
- * @property {string} [text] - The text on the top right of the field.
- * @property {string} [assetType] - The type of assets that this input can display. Used when
- * picking assets with the asset picker.
- * @property {boolean} [allowDragDrop] - If true then this will enable drag and drop of assets on
- * the input.
- * @property {Function} [pickAssetFn] - A function to pick an asset and pass its id to the callback
- * parameter. If none is provided the default Editor asset picker will be used.
- * @property {Function} [selectAssetFn] - A function that selects the asset id passed as a
- * parameter. If none is provided the default Editor selector will be used.
- * @property {Function} [validateAssetFn] - A function that validates whether an asset is
- * selectable by this asset input.
+ * The arguments for the {@link AssetInput} constructor.
  */
+type AssetInputArgs = {
+    /** The assets observer list */
+    assets?: ObserverList;
+    /** The initial value (asset id) */
+    value?: number | null;
+    /** The text on the top right of the field */
+    text?: string;
+    /** The type of assets that this input can display. Used when picking assets with the asset picker */
+    assetType?: string;
+    /** If true then this will enable drag and drop of assets on the input */
+    allowDragDrop?: boolean;
+    /** A function to pick an asset and pass its id to the callback parameter. If none is provided the default Editor asset picker will be used */
+    pickAssetFn?: (callback: (assetId: number) => void) => void;
+    /** A function that selects the asset id passed as a parameter. If none is provided the default Editor selector will be used */
+    selectAssetFn?: (assetId: number) => void;
+    /** A function that validates whether an asset is selectable by this asset input */
+    validateAssetFn?: (asset: AssetObserver) => boolean;
+    /** A function called when a drag enters the input */
+    dragEnterFn?: (...args: any[]) => void;
+    /** A function called when a drag leaves the input */
+    dragLeaveFn?: (...args: any[]) => void;
+    /** If true then the Element will flash when its value changes */
+    renderChanges?: boolean;
+} & ElementArgs;
 
 /**
  * Represents an asset input field. It shows a thumbnail of the asset and allows picking of an
  * asset using an asset picker.
- *
- * @property {string} assetType The type of assets that this input can display. Used when picking assets with the asset picker.
- * @property {Label} label Gets the label element on the top right of the input.
- * @property {boolean} renderChanges If true the input will flash when changed.
- * @property {Function} dragEnterFn A function that is called when we drag an item over the element.
- * @property {Function} dragLeaveFn A function that is called when we stop dragging an item over the element.
  */
 class AssetInput extends Element {
-    /**
-     * Creates a new AssetInput.
-     *
-     * @param {AssetInputArgs & ElementArgs} args - The arguments.
-     */
-    constructor(args) {
-        args = Object.assign({}, args);
+    private _thumbnail: AssetThumbnail;
 
+    private _label: Label;
+
+    private _containerControls: Container;
+
+    private _labelAsset: Label;
+
+    private _labelVarious: Label;
+
+    private _btnEdit: Button;
+
+    private _btnRemove: Button;
+
+    private _assets: ObserverList;
+
+    private _assetType: string;
+
+    private _pickAssetFn: (callback: (assetId: number) => void) => void;
+
+    private _selectAssetFn: (assetId: number) => void;
+
+    private _validateAssetFn: (asset: AssetObserver) => boolean;
+
+    private _evtAdd: EventHandle | null;
+
+    private _value: number | null = null;
+
+    private _dragEnterFn: (...args: any[]) => void;
+
+    private _dragLeaveFn: (...args: any[]) => void;
+
+    private _renderChanges: boolean;
+
+    constructor(args: AssetInputArgs = {}) {
         super(args);
 
         this.class.add(CLASS_ASSET_INPUT);
@@ -83,7 +117,8 @@ class AssetInput extends Element {
 
         // asset name
         this._labelAsset = new Label({
-            binding: new BindingObserversToElement()
+            binding: new BindingObserversToElement(),
+            text: 'Empty'
         });
         this._labelAsset.class.add(CLASS_ASSET_INPUT_ASSET);
         this._containerControls.append(this._labelAsset);
@@ -143,19 +178,21 @@ class AssetInput extends Element {
     _initializeDropTarget() {
         editor.call('drop:target', {
             ref: this,
-            filter: (type, dropData) => {
-                if (dropData.id && type.startsWith('asset') &&
-                    (!this._assetType || type === `asset.${this._assetType}`) &&
-                    parseInt(dropData.id, 10) !== this.value) {
-
+            filter: (type: string, dropData: any) => {
+                if (
+                    dropData.id &&
+                    type.startsWith('asset') &&
+                    acceptsAssetDropType(this._assetType, type) &&
+                    parseInt(dropData.id, 10) !== this.value
+                ) {
                     const asset = this._assets.get(dropData.id);
                     return !!asset && !asset.get('source') && this.validateAsset(asset);
                 }
             },
-            drop: (type, dropData) => {
+            drop: (type: string, dropData: any) => {
                 this.value = parseInt(dropData.id, 10);
             },
-            over: (type, dropData) => {
+            over: (type: string, dropData: any) => {
                 if (this._dragEnterFn) {
                     this._dragEnterFn(type, dropData);
                 }
@@ -170,7 +207,7 @@ class AssetInput extends Element {
 
     // Fired when edit button is clicked
     _onClickEdit() {
-        this._pickAssetFn((pickedAssetId) => {
+        this._pickAssetFn((pickedAssetId: number) => {
             this.value = pickedAssetId;
         });
     }
@@ -186,7 +223,7 @@ class AssetInput extends Element {
     }
 
     // Default pick asset function. Uses global asset picker
-    _defaultPickAssetFn(callback) {
+    _defaultPickAssetFn(callback: (assetId: number) => void) {
         // TODO: use less global functions here
         editor.call('picker:asset', {
             type: this._assetType || '*',
@@ -194,7 +231,7 @@ class AssetInput extends Element {
             validateAssetsFn: this._validateAssetFn
         });
 
-        let evt = editor.once('picker:asset', (asset) => {
+        let evt = editor.once('picker:asset', (asset: Observer) => {
             evt = null;
             callback(asset.get('id'));
         });
@@ -208,7 +245,7 @@ class AssetInput extends Element {
     }
 
     // Default select function. Uses global selector
-    _defaultSelectAssetFn(assetId) {
+    _defaultSelectAssetFn(assetId: number) {
         const asset = this._assets.get(assetId);
         if (!asset) {
             return;
@@ -234,7 +271,7 @@ class AssetInput extends Element {
         editor.call('assets:panel:currentFolder', folder);
     }
 
-    _updateValue(value, force) {
+    _updateValue(value: any, force = false) {
         if (this._value === value && !force) {
             return false;
         }
@@ -261,7 +298,7 @@ class AssetInput extends Element {
                     this._labelAsset.unlink();
                     this._labelAsset.text = 'Missing';
 
-                    this._evtAdd = this._assets.once(`add[${value}]`, (asset) => {
+                    this._evtAdd = this._assets.once(`add[${value}]`, (asset: Observer) => {
                         this._evtAdd = null;
                         this._labelAsset.link(asset, 'name');
                     });
@@ -289,7 +326,7 @@ class AssetInput extends Element {
         return true;
     }
 
-    link(observers, paths) {
+    link(observers: Observer | Observer[], paths: string | string[]) {
         super.link(observers, paths);
         this._thumbnail.link(observers, paths);
     }
@@ -316,11 +353,11 @@ class AssetInput extends Element {
         super.destroy();
     }
 
-    validateAsset(asset) {
-        return this._validateAssetFn ? this._validateAssetFn(asset) : true;
+    validateAsset(asset: Observer) {
+        return this._validateAssetFn ? this._validateAssetFn(asset as AssetObserver) : true;
     }
 
-    set text(value) {
+    set text(value: string) {
         this._label.value = value;
     }
 
@@ -332,7 +369,7 @@ class AssetInput extends Element {
         return this._label;
     }
 
-    set assetType(value) {
+    set assetType(value: string) {
         this._assetType = value;
     }
 
@@ -340,7 +377,7 @@ class AssetInput extends Element {
         return this._assetType;
     }
 
-    set dragEnterFn(value) {
+    set dragEnterFn(value: ((...args: any[]) => void) | undefined) {
         this._dragEnterFn = value;
     }
 
@@ -348,7 +385,7 @@ class AssetInput extends Element {
         return this._dragEnterFn;
     }
 
-    set dragLeaveFn(value) {
+    set dragLeaveFn(value: ((...args: any[]) => void) | undefined) {
         this._dragLeaveFn = value;
     }
 
@@ -356,7 +393,7 @@ class AssetInput extends Element {
         return this._dragLeaveFn;
     }
 
-    set value(value) {
+    set value(value: number | null) {
         const forceUpdate = !this._labelVarious.hidden && value === null;
         const changed = this._updateValue(value, forceUpdate);
 
@@ -369,7 +406,7 @@ class AssetInput extends Element {
         return this._value;
     }
 
-    set values(values) {
+    set values(values: (number | null)[]) {
         let different = false;
         const value = values[0];
         for (let i = 1; i < values.length; i++) {
@@ -389,7 +426,7 @@ class AssetInput extends Element {
         }
     }
 
-    set renderChanges(value) {
+    set renderChanges(value: boolean) {
         this._renderChanges = value;
         this._thumbnail.renderChanges = value;
     }

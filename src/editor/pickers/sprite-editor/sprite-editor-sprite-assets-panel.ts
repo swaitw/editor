@@ -1,26 +1,18 @@
+import type { EventHandle, Observer } from '@playcanvas/observer';
+import type { Container, Panel } from '@playcanvas/pcui';
 import { Canvas, GridView, GridViewItem, Menu } from '@playcanvas/pcui';
-
-/**
- * @import { EventHandle, Observer } from '@playcanvas/observer'
- * @import { Container, Panel } from '@playcanvas/pcui'
- */
 
 editor.once('load', () => {
     editor.method('picker:sprites:spriteassets', (args) => {
-        /** @type {EventHandle[]} */
-        const events = [];
+        const events: EventHandle[] = [];
 
-        /** @type {Observer} */
-        let contextMenuAsset = null;
+        let contextMenuAsset: Observer = null;
 
-        /** @type {Observer} */
-        const atlasAsset = args.atlasAsset;
+        const atlasAsset: Observer = args.atlasAsset;
 
-        /** @type {Container} */
-        const root = editor.call('layout.root');
+        const root: Container = editor.call('layout.root');
 
-        /** @type {Panel} */
-        const rootPanel = editor.call('picker:sprites:bottomPanel');
+        const rootPanel: Panel = editor.call('picker:sprites:bottomPanel');
 
         // context menu
         const menu = new Menu({
@@ -34,7 +26,8 @@ editor.once('load', () => {
                         }
                         editor.call('assets:duplicate', contextMenuAsset);
                     }
-                }, {
+                },
+                {
                     text: 'Delete',
                     icon: 'E124',
                     onSelect: () => {
@@ -60,9 +53,8 @@ editor.once('load', () => {
         // holds the key of the first frame for each sprite asset - used for rendering preview
         const firstFramePerSprite = {};
 
-        const createSpriteItem = (/** @type {Observer} */ asset) => {
-            /** @type {EventHandle[]} */
-            const spriteEvents = [];
+        const createSpriteItem = (asset: Observer) => {
+            const spriteEvents: EventHandle[] = [];
 
             // sprite item
             const spriteItem = new GridViewItem({
@@ -103,7 +95,6 @@ editor.once('load', () => {
                         return frame && frame._data;
                     }
                     return null;
-
                 });
 
                 editor.call('picker:sprites:renderFramePreview', frames[0], canvas.dom, frames);
@@ -111,9 +102,11 @@ editor.once('load', () => {
 
             renderPreview();
 
-            spriteEvents.push(asset.on('name:set', (/** @type {string} */ name) => {
-                spriteItem.text = name;
-            }));
+            spriteEvents.push(
+                asset.on('name:set', (name: string) => {
+                    spriteItem.text = name;
+                })
+            );
 
             const onFrameKeysUpdate = (value, index) => {
                 if (index === 0) {
@@ -125,17 +118,21 @@ editor.once('load', () => {
             spriteEvents.push(asset.on('data.frameKeys:insert', onFrameKeysUpdate));
             spriteEvents.push(asset.on('data.frameKeys:remove', onFrameKeysUpdate));
 
-            spriteEvents.push(asset.on('data.frameKeys:move', (value, indNew, indOld) => {
-                if (indNew === 0 || indOld === 0) {
+            spriteEvents.push(
+                asset.on('data.frameKeys:move', (value, indNew, indOld) => {
+                    if (indNew === 0 || indOld === 0) {
+                        spriteItem.updateFirstFrame();
+                        spriteItem.queueRender();
+                    }
+                })
+            );
+
+            spriteEvents.push(
+                asset.on('data.frameKeys:set', (value) => {
                     spriteItem.updateFirstFrame();
                     spriteItem.queueRender();
-                }
-            }));
-
-            spriteEvents.push(asset.on('data.frameKeys:set', (value) => {
-                spriteItem.updateFirstFrame();
-                spriteItem.queueRender();
-            }));
+                })
+            );
 
             // link to sprite asset
             spriteItem.on('select', () => {
@@ -144,19 +141,21 @@ editor.once('load', () => {
                 });
             });
 
-            spriteEvents.push(editor.on(`assets:remove[${asset.get('id')}]`, () => {
-                spriteItem.destroy();
-                delete spriteItems[asset.get('id')];
-                if (contextMenuAsset && contextMenuAsset.get('id') === asset.get('id')) {
-                    contextMenuAsset = null;
-                    if (!menu.hidden) {
-                        menu.hidden = true;
+            spriteEvents.push(
+                editor.on(`assets:remove[${asset.get('id')}]`, () => {
+                    spriteItem.destroy();
+                    delete spriteItems[asset.get('id')];
+                    if (contextMenuAsset && contextMenuAsset.get('id') === asset.get('id')) {
+                        contextMenuAsset = null;
+                        if (!menu.hidden) {
+                            menu.hidden = true;
+                        }
                     }
-                }
-            }));
+                })
+            );
 
             // context menu
-            const contextMenu = (/** @type {MouseEvent} */ e) => {
+            const contextMenu = (e: MouseEvent) => {
                 if (!editor.call('permissions:write')) {
                     return;
                 }
@@ -169,10 +168,8 @@ editor.once('load', () => {
             spriteItem.dom.addEventListener('contextmenu', contextMenu);
 
             // clean up events
-            spriteItem.on('destroy', (/** @type {HTMLElement} */ dom) => {
-                for (const event of spriteEvents) {
-                    event.unbind();
-                }
+            spriteItem.once('destroy', (dom: HTMLElement) => {
+                spriteEvents.forEach((event) => event.unbind());
                 spriteEvents.length = 0;
 
                 dom.removeEventListener('contextmenu', contextMenu);
@@ -190,10 +187,11 @@ editor.once('load', () => {
         });
 
         for (let i = 0; i < spriteAssets.length; i++) {
-            createSpriteItem(spriteAssets[i][1]);
+            const spriteAsset = spriteAssets[i];
+            createSpriteItem(spriteAsset[1]);
         }
 
-        const onUpdateFrame = (/** @type {string} */ path) => {
+        const onUpdateFrame = (path: string) => {
             if (!path.startsWith('data.frames')) {
                 return;
             }
@@ -217,65 +215,80 @@ editor.once('load', () => {
         events.push(atlasAsset.on('*:unset', onUpdateFrame));
 
         // Sprite selection event
-        events.push(editor.on('picker:sprites:spriteSelected', (sprite) => {
-            // clear selection if no sprite selected
-            if (!sprite) {
-                if (grid.selected.length > 0) {
-                    grid.deselect();
+        events.push(
+            editor.on('picker:sprites:spriteSelected', (sprite) => {
+                // clear selection if no sprite selected
+                if (!sprite) {
+                    if (grid.selected.length > 0) {
+                        grid.deselect();
+                    }
+                    return;
                 }
-                return;
-            }
 
-            const id = sprite.get('id');
-            const item = spriteItems[id];
+                const id = sprite.get('id');
+                const item = spriteItems[id];
 
-            // if something is selected and it's not the current item
-            if (grid.selected.length > 0 && grid.selected[0] !== item) {
-                grid.selected[0].selected = false;
-                item.selected = true;
-            } else if (grid.selected.length === 0) { // if nothing is selected
-                item.selected = true;
-            }
-        }));
+                // if something is selected and it's not the current item
+                if (grid.selected.length > 0 && grid.selected[0] !== item) {
+                    grid.selected[0].selected = false;
+                    item.selected = true;
+                } else if (grid.selected.length === 0) {
+                    // if nothing is selected
+                    item.selected = true;
+                }
+            })
+        );
 
         // Asset create event
-        events.push(editor.on('assets:add', (/** @type {Observer} */ asset) => {
-            if (asset.get('type') !== 'sprite') {
-                return;
-            }
+        events.push(
+            editor.on('assets:add', (asset: Observer) => {
+                if (asset.get('type') !== 'sprite') {
+                    return;
+                }
 
-            const id = parseInt(asset.get('data.textureAtlasAsset'), 10);
-            if (id !== parseInt(atlasAsset.get('id'), 10)) {
-                return;
-            }
+                const id = parseInt(asset.get('data.textureAtlasAsset'), 10);
+                if (id !== parseInt(atlasAsset.get('id'), 10)) {
+                    return;
+                }
 
-            spriteAssets.push(asset);
-            const item = createSpriteItem(asset);
-            if (item) {
-                item.flash();
-            }
-        }));
+                // Skip if item already exists (can happen on reconnect)
+                const assetId = asset.get('id');
+                if (spriteItems[assetId]) {
+                    return;
+                }
+
+                spriteAssets.push(asset);
+                const item = createSpriteItem(asset);
+                if (item) {
+                    item.flash();
+                }
+            })
+        );
 
         // Sprite edit mode
-        events.push(editor.on('picker:sprites:pickFrames:start', () => {
-            rootPanel.enabled = false;
-        }));
+        events.push(
+            editor.on('picker:sprites:pickFrames:start', () => {
+                rootPanel.enabled = false;
+            })
+        );
 
-        events.push(editor.on('picker:sprites:pickFrames:end', () => {
-            rootPanel.enabled = true;
-        }));
+        events.push(
+            editor.on('picker:sprites:pickFrames:end', () => {
+                rootPanel.enabled = true;
+            })
+        );
 
-        events.push(rootPanel.on('clear', () => {
-            grid.destroy();
-        }));
+        events.push(
+            rootPanel.on('clear', () => {
+                grid.destroy();
+            })
+        );
 
-        grid.on('destroy', () => {
+        grid.once('destroy', () => {
             menu.destroy();
             contextMenuAsset = null;
 
-            for (const event of events) {
-                event.unbind();
-            }
+            events.forEach((event) => event.unbind());
             events.length = 0;
         });
     });

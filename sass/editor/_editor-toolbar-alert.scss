@@ -1,0 +1,72 @@
+@use 'sass:color';
+
+// full-width stack of alert bars (alert-bar.ts)
+#layout-alerts {
+    grid-column: 1 / -1;
+}
+
+.toolbar-alert {
+    display: flex;
+    height: 30px;
+    line-height: 30px;
+    padding-left: 10px;
+
+    .pcui-label {
+        width: 100%;
+        height: 30px;
+        line-height: 30px;
+        margin: 0;
+        vertical-align: bottom;
+        color: #fff;
+        font-size: 14px;
+        text-align: center;
+
+        a {
+            color: yellow;
+        }
+    }
+
+    .pcui-button.close {
+        flex-shrink: 0;
+        padding: 0;
+        margin: 0;
+        background-color: transparent;
+        color: white;
+        opacity: 0.75;
+        border: none;
+        font-size: 14px;
+        height: 30px;
+        width: 30px;
+        line-height: 30px;
+        text-align: center;
+
+        @extend .font-icon;
+
+        &:hover {
+            opacity: 1;
+        }
+    }
+}
+
+.toolbar-alert-error {
+    background-color: $bright-red;
+    border-top: 1px solid color.mix($bright-red, $border-primary, 60%);
+}
+
+.toolbar-alert-warn {
+    background-color: #e95e4f;
+}
+
+.toolbar-alert-info {
+    background-color: $bcg-primary;
+    border-top: 1px solid $info-edge;
+
+    .pcui-label a {
+        color: $info-text;
+    }
+}
+
+#scene-size-alert .pcui-label {
+    font-size: 12px;
+    text-align: left;
+}

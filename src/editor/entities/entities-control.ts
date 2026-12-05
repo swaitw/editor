@@ -1,6 +1,6 @@
 import { Menu, Container, Button } from '@playcanvas/pcui';
 
-import { LegacyTooltip } from '../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
 
 editor.once('load', () => {
     const root = editor.call('layout.root');
@@ -16,29 +16,27 @@ editor.once('load', () => {
         class: 'hierarchy-controls',
         flex: true,
         flexDirection: 'row',
-        alignItems: 'center',
-        hidden: !editor.call('permissions:write')
-    });
-
-    editor.on('permissions:writeState', (state) => {
-        controls.hidden = !state;
+        alignItems: 'center'
     });
 
     panel.header.append(controls);
 
+    const writePermission = editor.call('permissions:write');
+
     // controls add
     const btnAdd = new Button({
-        icon: 'E287'
+        icon: 'E287',
+        hidden: !writePermission
     });
     btnAdd.on('click', () => {
         menuEntities.hidden = false;
-        const rect = btnAdd.element.getBoundingClientRect();
+        const rect = btnAdd.dom.getBoundingClientRect();
         menuEntities.position(rect.left, rect.top);
     });
     controls.append(btnAdd);
 
-    LegacyTooltip.attach({
-        target: btnAdd.element,
+    TooltipHandle.attach({
+        target: btnAdd.dom,
         text: 'Add Entity',
         align: 'top',
         root: root
@@ -46,7 +44,8 @@ editor.once('load', () => {
 
     // controls duplicate
     const btnDuplicate = new Button({
-        icon: 'E288'
+        icon: 'E288',
+        hidden: !writePermission
     });
     btnDuplicate.on('click', () => {
         const type = editor.call('selector:type');
@@ -58,8 +57,8 @@ editor.once('load', () => {
     });
     controls.append(btnDuplicate);
 
-    const tooltipDuplicate = LegacyTooltip.attach({
-        target: btnDuplicate.element,
+    const tooltipDuplicate = TooltipHandle.attach({
+        target: btnDuplicate.dom,
         text: 'Duplicate Entity',
         align: 'top',
         root: root
@@ -67,7 +66,8 @@ editor.once('load', () => {
 
     // controls delete
     const btnDelete = new Button({
-        icon: 'E289'
+        icon: 'E289',
+        hidden: !writePermission
     });
     btnDelete.on('click', () => {
         const type = editor.call('selector:type');
@@ -80,11 +80,71 @@ editor.once('load', () => {
     });
     controls.append(btnDelete);
 
-    const tooltipDelete = LegacyTooltip.attach({
-        target: btnDelete.element,
+    const tooltipDelete = TooltipHandle.attach({
+        target: btnDelete.dom,
         text: 'Delete Entity',
         align: 'top',
         root: root
+    });
+
+    editor.on('permissions:writeState', (canWrite: boolean) => {
+        btnAdd.hidden = !canWrite;
+        btnDuplicate.hidden = !canWrite;
+        btnDelete.hidden = !canWrite;
+    });
+
+    // controls more options
+    const btnMore = new Button({
+        icon: 'E235'
+    });
+    controls.append(btnMore);
+
+    TooltipHandle.attach({
+        target: btnMore.dom,
+        text: 'More Options',
+        align: 'top',
+        root: root
+    });
+
+    const treeView = editor.call('entities:hierarchy');
+    const menuMore = new Menu({
+        items: [
+            {
+                text: 'Expand All',
+                icon: 'E386',
+                onSelect: () => {
+                    treeView.expandAll();
+                }
+            },
+            {
+                text: 'Collapse All',
+                icon: 'E385',
+                onSelect: () => {
+                    treeView.collapseAll();
+                }
+            },
+            {
+                text: 'Show All',
+                icon: 'E117',
+                onSelect: () => {
+                    const hidden: string[] = editor.call('entities:visibility:getHidden');
+                    if (hidden.length) {
+                        editor.call('entities:visibility:set', hidden, false);
+                    }
+                },
+                onIsEnabled: () => {
+                    return editor.call('entities:visibility:getHidden').length > 0;
+                }
+            }
+        ]
+    });
+    root.append(menuMore);
+
+    btnMore.on('click', () => {
+        const btnRect = btnMore.dom.getBoundingClientRect();
+        menuMore.hidden = false;
+        const menuRect = menuMore.dom.querySelector('.pcui-menu-items').getBoundingClientRect();
+        menuMore.position(btnRect.right - menuRect.width, btnRect.bottom);
     });
 
     const onEntitySelected = (enabled) => {

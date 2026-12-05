@@ -1,31 +1,28 @@
+import type { Observer } from '@playcanvas/observer';
 import { Container, Button, Progress, Panel } from '@playcanvas/pcui';
 
-import { AttributesInspector } from '../attributes-inspector.ts';
-
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
 const CLASS_ROOT = 'asset-audio-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Duration',
-    alias: 'duration',
-    reference: 'asset:audio:duration',
-    type: 'label',
-    args: {
-        value: '...'
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Duration',
+        alias: 'duration',
+        reference: 'asset:audio:duration',
+        type: 'label',
+        args: {
+            value: '...'
+        }
     }
-}];
+];
 
-const DOM = parent => [
+const DOM = (parent) => [
     {
         attributesInspector: new AttributesInspector({
-            assets: parent.args.assets,
-            history: parent.args.history,
+            assets: parent._args.assets,
+            history: parent._args.history,
             attributes: ATTRIBUTES
         })
     },
@@ -49,7 +46,7 @@ const DOM = parent => [
             },
             {
                 audioTimeline: new Progress({
-                    flexGrow: 1
+                    flexGrow: '1'
                 })
             }
         ]
@@ -57,12 +54,28 @@ const DOM = parent => [
 ];
 
 class AudioAssetInspector extends Panel {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _playing: ReturnType<typeof setInterval> | null;
+
+    _assetEvents: Record<string, any>;
+
+    _audio: HTMLAudioElement | null;
+
+    _attributesInspector: AttributesInspector;
+
+    _audioButton: Button;
+
+    _audioTimeline: Progress;
+
+    _audioContainer: Container;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.headerText = 'AUDIO';
 
         super(args);
-        this.args = args;
+        this._args = args;
 
         this.class.add(CLASS_ROOT);
 
@@ -76,7 +89,7 @@ class AudioAssetInspector extends Panel {
         };
     }
 
-    _onClickAudioButton(evt) {
+    _onClickAudioButton(evt: MouseEvent) {
         if (this._audio.paused) {
             this._audio.play();
         } else {
@@ -85,16 +98,16 @@ class AudioAssetInspector extends Panel {
         }
     }
 
-    _audioDurationChange(evt) {
+    _audioDurationChange(evt: Event) {
         this._attributesInspector.getField('duration').value = `${this._audio.duration.toFixed(2)}s`;
     }
 
-    _audioCanPlay(evt) {
-        this._audioButton.disabled = false;
+    _audioCanPlay(evt: Event) {
+        this._audioButton.enabled = true;
         this._audioTimeline.value = 0;
     }
 
-    _audioPlayed(evt) {
+    _audioPlayed(evt: Event) {
         this._audioButton.class.add('active');
         if (this._playing) {
             return;
@@ -102,7 +115,7 @@ class AudioAssetInspector extends Panel {
         this._playing = setInterval(this._updateTimeline.bind(this), 1000 / 60);
     }
 
-    _audioPaused(evt) {
+    _audioPaused() {
         this._audio.pause();
         this._audioTimeline.value = 0;
         this._audioButton.class.remove('active');
@@ -111,24 +124,24 @@ class AudioAssetInspector extends Panel {
     }
 
     _updateTimeline() {
-        this._audioTimeline.value = this._audio.currentTime / this._audio.duration * 100;
+        this._audioTimeline.value = (this._audio.currentTime / this._audio.duration) * 100;
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         if (assets.length > 1) {
             return;
         }
 
-        this._audioButton.disabled = true;
+        this._audioButton.enabled = false;
         this._audioTimeline.value = 100;
 
-        this._assetEvents.click = (this._audioButton.on('click', this._onClickAudioButton.bind(this)));
+        this._assetEvents.click = this._audioButton.on('click', this._onClickAudioButton.bind(this));
 
         this._attributesInspector.link(assets);
         this._audio = new Audio();
         this._audioContainer.prepend(this._audio);
-        this._audio.src = config.url.home + assets[0].get('file.url');
+        this._audio.src = assets[0].get('file.url');
 
         this._audio.addEventListener('canplay', this._assetEvents.canplay, false);
         this._audio.addEventListener('play', this._assetEvents.play, false);

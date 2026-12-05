@@ -1,6 +1,6 @@
-import { registerSW } from '../../common/service-worker.ts';
+import type { Observer } from '@playcanvas/observer';
 
-/** @import { Observer } from '@playcanvas/observer' */
+import { registerSW } from '@/common/service-worker';
 
 editor.on('load', async () => {
     // Register the service worker
@@ -18,35 +18,36 @@ editor.on('load', async () => {
     /**
      * Sends a message to the service worker and waits for a response
      *
-     * @param {string} message - The message to send to the service worker
-     * @param {any} data - The data to send to the service worker
-     * @returns {Promise<void>} - A promise that resolves when the service worker responds to the message
+     * @param message - The message to send to the service worker
+     * @param data - The data to send to the service worker
+     * @returns A promise that resolves when the service worker responds to the message
      */
-    const send = (message, data) => new Promise((resolve, reject) => {
-        const onMessage = (event) => {
-            navigator.serviceWorker.removeEventListener('message', onMessage);
-            switch (event.data.message) {
-                case `${message}:success`: {
-                    resolve();
-                    break;
+    const send = (message: string, data?: unknown): Promise<void> =>
+        new Promise((resolve, reject) => {
+            const onMessage = (event: MessageEvent) => {
+                navigator.serviceWorker.removeEventListener('message', onMessage);
+                switch (event.data.message) {
+                    case `${message}:success`: {
+                        resolve();
+                        break;
+                    }
+                    case `${message}:error`: {
+                        reject(new Error(event.data.error));
+                        break;
+                    }
                 }
-                case `${message}:error`: {
-                    reject(new Error(event.data.error));
-                    break;
-                }
-            }
-        };
-        navigator.serviceWorker.addEventListener('message', onMessage);
-        worker.postMessage({ message, data });
-    });
+            };
+            navigator.serviceWorker.addEventListener('message', onMessage);
+            worker.postMessage({ message, data });
+        });
 
     /**
      * Watches an asset for changes to its name and path
      *
-     * @param {string} assetId - The id of the asset to watch
-     * @param {function(): void} callback - The callback to call when the asset changes;
+     * @param assetId - The id of the asset to watch
+     * @param callback - The callback to call when the asset changes;
      */
-    const watchAsset = (assetId, callback) => {
+    const watchAsset = (assetId: string, callback: () => void) => {
         const asset = editor.call('assets:get', assetId);
         if (!asset) {
             return;
@@ -59,10 +60,10 @@ editor.on('load', async () => {
     /**
      * Unwatches an asset for changes to its name and path
      *
-     * @param {string} assetId - The id of the asset to unwatch
-     * @param {function(): void} callback - The callback to remove from the asset
+     * @param assetId - The id of the asset to unwatch
+     * @param callback - The callback to remove from the asset
      */
-    const unwatchAsset = (assetId, callback) => {
+    const unwatchAsset = (assetId: string, callback: () => void) => {
         const asset = editor.call('assets:get', assetId);
         if (!asset) {
             return;
@@ -75,10 +76,10 @@ editor.on('load', async () => {
     /**
      * Creates a url mapping from an asset
      *
-     * @param {Observer} scriptAsset - The asset to create a url mapping from
-     * @returns {{ url: string, mappedUrl: string }} - The url mapping
+     * @param scriptAsset - The asset to create a url mapping from
+     * @returns - The url mapping
      */
-    const createUrlMapping = (scriptAsset) => {
+    const createUrlMapping = (scriptAsset: Observer): { url: string; mappedUrl: string } => {
         const url = new URL(`${pc.app.assets.prefix}${scriptAsset.get('file.url')}`, location.origin);
         return {
             url: `${url.origin}${url.pathname}`,
@@ -89,10 +90,10 @@ editor.on('load', async () => {
     /**
      * Creates a url mapping and registers it with the service worker
      *
-     * @param {Observer} asset - The asset to add to the service worker
-     * @returns {Promise<void>} - A promise that resolves when the asset has been added to the service worker
+     * @param asset - The asset to add to the service worker
+     * @returns - A promise that resolves when the asset has been added to the service worker
      */
-    const addScript = (asset) => {
+    const addScript = (asset: Observer) => {
         const assetId = asset.get('id');
         const { url, mappedUrl } = createUrlMapping(asset);
 
@@ -100,7 +101,7 @@ editor.on('load', async () => {
             // remove the old mapping
             await send('importmap:remove', { url });
             unwatchAsset(assetId, update);
-            asset.get('path').forEach(id => unwatchAsset(id, update));
+            asset.get('path').forEach((id) => unwatchAsset(id, update));
 
             // add the new mapping
             addScript(asset);
@@ -108,7 +109,7 @@ editor.on('load', async () => {
 
         // listen for path/name changes and register the new script
         watchAsset(assetId, update);
-        asset.get('path').forEach(id => watchAsset(id, update));
+        asset.get('path').forEach((id) => watchAsset(id, update));
         return send('importmap:add', { url, mappedUrl });
     };
 
@@ -116,7 +117,7 @@ editor.on('load', async () => {
      * This method assumes that the asset list has been constructed
      */
     editor.method('sw:initialize', () => {
-        const registerAsset = (asset) => {
+        const registerAsset = (asset: Observer) => {
             // ignore non ESM script assets
             if (!editor.call('assets:isModule', asset)) {
                 return Promise.resolve();
@@ -140,9 +141,6 @@ editor.on('load', async () => {
         editor.on('assets:add', registerAsset);
 
         // Register assets sequentially
-        return assets.reduce(
-            (p, asset) => p.then(() => registerAsset(asset)), Promise.resolve());
-
+        return assets.reduce((p, asset) => p.then(() => registerAsset(asset)), Promise.resolve());
     });
-
 });

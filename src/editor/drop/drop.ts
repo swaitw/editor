@@ -1,5 +1,5 @@
-import { DropManager } from '../../common/pcui/element/element-drop-manager.ts';
-import { DropTarget } from '../../common/pcui/element/element-drop-target.ts';
+import { DropManager } from '@/common/pcui/element/element-drop-manager';
+import { DropTarget } from '@/common/pcui/element/element-drop-target';
 
 editor.once('load', () => {
     const dropManager = new DropManager();
@@ -10,7 +10,7 @@ editor.once('load', () => {
     // Handle scrolling on the attributes panel while drop targets are active.
     // In this case the wheel/scroll events will not pass through to the attributes panel
     // so do manual scrolling with javascript
-    dropManager.dom.addEventListener('wheel', (e) => {
+    dropManager.dom.addEventListener('wheel', (e: WheelEvent) => {
         if (attributesPanel.hidden || attributesPanel.collapsed) {
             return;
         }
@@ -25,7 +25,12 @@ editor.once('load', () => {
 
             // scroll all drop targets that are targeting attribute panel children
             dropManager.domContent.childNodes.forEach((child) => {
-                if (child.ui && !child.ui.hidden && child.ui._domTargetElement && attributesPanel.dom.contains(child.ui._domTargetElement)) {
+                if (
+                    child.ui &&
+                    !child.ui.hidden &&
+                    child.ui._domTargetElement &&
+                    attributesPanel.dom.contains(child.ui._domTargetElement)
+                ) {
                     let top = child.style.top;
                     if (top.endsWith('px')) {
                         top = parseFloat(top.substring(0, top.length - 2));
@@ -45,19 +50,19 @@ editor.once('load', () => {
             dropType: obj.type,
             hole: obj.hole,
             passThrough: obj.passThrough,
-            onFilter: (type, data) => {
+            onFilter: (type: string, data: unknown) => {
                 if (obj.filter) {
                     return obj.filter(type, data);
                 }
 
                 return true;
             },
-            onDrop: (type, data) => {
+            onDrop: (type: string, data: unknown) => {
                 if (obj.drop) {
                     return obj.drop(type, data);
                 }
             },
-            onDragEnter: (type, data) => {
+            onDragEnter: (type: string, data: unknown) => {
                 if (obj.over) {
                     return obj.over(type, data);
                 }
@@ -67,37 +72,41 @@ editor.once('load', () => {
                     return obj.leave();
                 }
             }
-
         });
 
         dropManager.append(dropTarget);
         return dropTarget;
     });
 
-
-    editor.method('drop:item', (args) => {
+    editor.method('drop:item', (args: { element: HTMLElement; type: string; data: unknown }) => {
         args.element.draggable = true;
 
-        args.element.addEventListener('mousedown', (evt) => {
-            evt.stopPropagation();
-        }, false);
+        args.element.addEventListener(
+            'mousedown',
+            (evt: MouseEvent) => {
+                evt.stopPropagation();
+            },
+            false
+        );
 
-        args.element.addEventListener('dragstart', (evt) => {
-            evt.preventDefault();
-            evt.stopPropagation();
+        args.element.addEventListener(
+            'dragstart',
+            (evt: DragEvent) => {
+                evt.preventDefault();
+                evt.stopPropagation();
 
-            if (!editor.call('permissions:write')) {
-                return;
-            }
+                if (!editor.call('permissions:write')) {
+                    return;
+                }
 
-
-            editor.call('drop:set', args.type, args.data);
-            editor.call('drop:activate');
-        }, false);
+                editor.call('drop:set', args.type, args.data);
+                editor.call('drop:activate');
+            },
+            false
+        );
     });
 
-
-    editor.method('drop:set', (type, data) => {
+    editor.method('drop:set', (type: string, data: unknown) => {
         dropManager.dropType = type;
         dropManager.dropData = data;
     });
@@ -106,7 +115,7 @@ editor.once('load', () => {
         return dropManager;
     });
 
-    editor.method('drop:activate', (active) => {
+    editor.method('drop:activate', (active: boolean) => {
         dropManager.active = active;
     });
     editor.method('drop:active', () => {
@@ -121,7 +130,7 @@ editor.once('load', () => {
         editor.emit('drop:active', false);
     });
 
-    dropManager.on('dropData', (dropData) => {
+    dropManager.on('dropData', (_dropData: unknown) => {
         editor.emit('drop:set', dropManager.dropType, dropManager.dropData || {});
     });
 });

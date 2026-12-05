@@ -1,3 +1,5 @@
+import type { EventHandle } from '@playcanvas/observer';
+
 editor.once('load', () => {
     let selected = null;
     let highlightedFrames = [];
@@ -8,20 +10,20 @@ editor.once('load', () => {
 
     let spriteEditMode = false;
 
-    const events = [];
+    const events: EventHandle[] = [];
 
     // Select frames by keys
     // options.history: Whether to add this action to the history
     // options.add: Whether to add the frames to the existing selection
     // options.clearSprite: Clear sprite selection if true
-    const selectFrames = function (keys, options) {
+    const selectFrames = (keys, options?) => {
         if (keys && !(keys instanceof Array)) {
             keys = [keys];
         }
 
         // check if new selection differs from old
         let dirty = false;
-        if (!keys && selected || !keys && options && options.clearSprite && spriteAsset) {
+        if ((!keys && selected) || (!keys && options && options.clearSprite && spriteAsset)) {
             dirty = true;
         } else if (keys && !selected) {
             dirty = true;
@@ -61,7 +63,7 @@ editor.once('load', () => {
             keys = temp;
         }
 
-        const select = function (newKeys, newSelection, oldKeys) {
+        const select = (newKeys, newSelection, oldKeys) => {
             selected = null;
 
             if (oldKeys) {
@@ -84,7 +86,6 @@ editor.once('load', () => {
 
                     if (!spriteAsset) {
                         selected = newSelection || newKeys[len - 1];
-
                     }
                 }
             }
@@ -92,7 +93,7 @@ editor.once('load', () => {
             editor.emit('picker:sprites:framesSelected', newKeys);
         };
 
-        const redo = function () {
+        const redo = (): void => {
             if (options && options.clearSprite) {
                 setSprite(null);
             }
@@ -100,7 +101,7 @@ editor.once('load', () => {
             select(keys, null, prevHighlighted);
         };
 
-        const undo = function () {
+        const undo = (): void => {
             if (options && options.clearSprite && prevSprite) {
                 selectSprite(prevSprite);
             } else {
@@ -112,10 +113,9 @@ editor.once('load', () => {
             editor.api.globals.history.add({
                 name: 'select frame',
                 combine: false,
-                undo: undo,
-                redo: redo
+                undo,
+                redo
             });
-
         }
 
         redo();
@@ -124,7 +124,7 @@ editor.once('load', () => {
     };
 
     // Sets the selected sprite and hooks event listeners
-    const setSprite = function (asset) {
+    const setSprite = (asset) => {
         if (spriteAsset) {
             spriteAsset.unbind('data.frameKeys:remove', selectSpriteFrames);
             spriteAsset.unbind('data.frameKeys:insert', selectSpriteFrames);
@@ -143,7 +143,7 @@ editor.once('load', () => {
         spriteAsset.on('data.frameKeys:set', selectSpriteFrames);
     };
 
-    const selectSpriteFrames = function () {
+    const selectSpriteFrames = (): void => {
         if (spriteAsset) {
             selectFrames(spriteAsset.getRaw('data.frameKeys'));
         }
@@ -152,12 +152,12 @@ editor.once('load', () => {
     // Select specified sprite asset
     // Options are:
     // - history: If true make action undoable
-    const selectSprite = function (asset, options) {
+    const selectSprite = (asset, options?) => {
         if (options && options.history) {
             const prevSprite = spriteAsset;
             const selectedFrames = selected && !prevSprite ? highlightedFrames : null;
 
-            const redo = function () {
+            const redo = (): void => {
                 setSprite(asset);
                 if (spriteAsset) {
                     selectFrames(spriteAsset.getRaw('data.frameKeys'));
@@ -166,7 +166,7 @@ editor.once('load', () => {
                 }
             };
 
-            const undo = function () {
+            const undo = (): void => {
                 setSprite(prevSprite);
                 if (spriteAsset) {
                     selectFrames(spriteAsset.getRaw('data.frameKeys'));
@@ -178,8 +178,8 @@ editor.once('load', () => {
             editor.api.globals.history.add({
                 name: 'select sprite',
                 combine: false,
-                undo: undo,
-                redo: redo
+                undo,
+                redo
             });
 
             redo();
@@ -193,7 +193,7 @@ editor.once('load', () => {
         }
     };
 
-    const getFilename = function (name) {
+    const getFilename = (name: string): string => {
         // Get the filename from a filepath if there's a '/'
         // https://github.com/playcanvas/editor/issues/784
         const lastSlash = name.lastIndexOf('/');
@@ -256,24 +256,24 @@ editor.once('load', () => {
 
         const folder = editor.call('assets:panel:currentFolder');
 
-        editor.api.globals.assets.createSprite({
-            name: name,
-            pixelsPerUnit: ppu,
-            renderMode: renderMode,
-            frameKeys: highlightedFrames,
-            textureAtlas: atlasAsset.apiAsset,
-            folder: folder && folder.apiAsset
-        })
-        .then((sprite) => {
-            selectSprite(sprite.observer);
-            if (args && args.callback) {
-                args.callback(sprite.observer);
-            }
-
-        })
-        .catch((err) => {
-            editor.call('status:error', err);
-        });
+        editor.api.globals.assets
+            .createSprite({
+                name: name,
+                pixelsPerUnit: ppu,
+                renderMode: renderMode,
+                frameKeys: highlightedFrames,
+                textureAtlas: atlasAsset.apiAsset,
+                folder: folder && folder.apiAsset
+            })
+            .then((sprite) => {
+                selectSprite(sprite.observer);
+                if (args && args.callback) {
+                    args.callback(sprite.observer);
+                }
+            })
+            .catch((err) => {
+                editor.call('status:error', err);
+            });
     });
 
     // Create sprite assets for each selected frame
@@ -290,39 +290,40 @@ editor.once('load', () => {
             name = getFilename(name);
 
             // rendermode: 0 - simple
-            editor.api.globals.assets.createSprite({
-                name: name,
-                pixelsPerUnit: 100,
-                renderMode: 0,
-                frameKeys: [frame],
-                textureAtlas: atlasAsset.apiAsset,
-                folder: folder && folder.apiAsset
-            })
-            .then((sprite) => {
-                frameCounter++;
-                if (frameCounter === highlightedFrames.length) {
-                    setTimeout(() => {
-                        selectSprite(sprite.observer);
-                        if (args && args.callback) {
-                            args.callback(sprite.observer);
-                        }
-                    });
-                }
-            })
-            .catch((err) => {
-                editor.call('status:error', err);
-            });
+            editor.api.globals.assets
+                .createSprite({
+                    name: name,
+                    pixelsPerUnit: 100,
+                    renderMode: 0,
+                    frameKeys: [frame],
+                    textureAtlas: atlasAsset.apiAsset,
+                    folder: folder && folder.apiAsset
+                })
+                .then((sprite) => {
+                    frameCounter++;
+                    if (frameCounter === highlightedFrames.length) {
+                        setTimeout(() => {
+                            selectSprite(sprite.observer);
+                            if (args && args.callback) {
+                                args.callback(sprite.observer);
+                            }
+                        });
+                    }
+                })
+                .catch((err) => {
+                    editor.call('status:error', err);
+                });
         });
     });
 
-    const startSpriteEditMode = function () {
+    const startSpriteEditMode = (): void => {
         spriteEditMode = true;
         editor.emit('picker:sprites:pickFrames:start');
 
         // Enter key to add frames and end sprite edit mode
         editor.call('hotkey:register', 'sprite-editor-add-frames', {
             key: 'Enter',
-            callback: function () {
+            callback: () => {
                 // do this in a timeout because this will terminate sprite edit mode
                 // which will unregister the hotkey which will cause an error because
                 // we are still in the hotkey execution loop
@@ -333,7 +334,7 @@ editor.once('load', () => {
         });
     };
 
-    const endSpriteEditMode = function () {
+    const endSpriteEditMode = (): void => {
         spriteEditMode = false;
         newSpriteFrames.length = 0;
 
@@ -401,11 +402,13 @@ editor.once('load', () => {
     });
 
     // if the selected sprite is deleted then deselect it
-    events.push(editor.on('assets:remove', (asset) => {
-        if (spriteAsset && spriteAsset.get('id') === asset.get('id')) {
-            selectSprite(null);
-        }
-    }));
+    events.push(
+        editor.on('assets:remove', (asset) => {
+            if (spriteAsset && spriteAsset.get('id') === asset.get('id')) {
+                selectSprite(null);
+            }
+        })
+    );
 
     editor.on('picker:sprites:open', () => {
         atlasAsset = editor.call('picker:sprites:atlasAsset');
@@ -413,7 +416,7 @@ editor.once('load', () => {
         // Delete hotkey to delete selected frames
         editor.call('hotkey:register', 'sprite-editor-delete', {
             key: 'Delete',
-            callback: function () {
+            callback: () => {
                 if (!spriteAsset && highlightedFrames.length) {
                     editor.call('picker:sprites:deleteFrames', highlightedFrames, {
                         history: true
@@ -430,9 +433,7 @@ editor.once('load', () => {
         newSpriteFrames.length = 0;
         setSprite(null);
 
-        for (let i = 0; i < events.length; i++) {
-            events[i].unbind();
-        }
+        events.forEach((event) => event.unbind());
         events.length = 0;
 
         editor.call('hotkey:unregister', 'sprite-editor-delete');

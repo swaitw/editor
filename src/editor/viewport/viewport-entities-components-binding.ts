@@ -1,9 +1,12 @@
+import type { Application, Entity } from 'playcanvas';
+import { BoundingBox, Vec3 } from 'playcanvas';
+
 editor.once('load', () => {
     // converts the data to runtime types
-    const runtimeComponentData = function (component, data) {
+    const runtimeComponentData = function (component: string, data: Record<string, unknown>): Record<string, unknown> {
         const result = {};
         for (const key in data) {
-            if (data.hasOwnProperty(key)) {
+            if (Object.prototype.hasOwnProperty.call(data, key)) {
                 result[key] = editor.call('components:convertValue', component, key, data[key]);
             }
         }
@@ -11,14 +14,14 @@ editor.once('load', () => {
         return result;
     };
 
-    const approxEqual = function (a, b) {
+    const approxEqual = function (a: number, b: number): boolean {
         return Math.abs(a - b) < 1e-4;
     };
 
-    editor.on('entities:add', (obj) => {
-        let app;
+    editor.on('entities:add', (obj: any) => {
+        let app: Application | undefined;
 
-        function setProperty(entity, component, property, value) {
+        function setProperty(entity: Entity, component: string, property: string, value?: unknown): void {
             let callSetter = true;
             // edit component property
             value = obj.get(`components.${component}.${property}`);
@@ -54,10 +57,12 @@ editor.once('load', () => {
                 if (property === 'margin' || property === 'anchor') {
                     const existing = entity.element[property];
 
-                    if (approxEqual(value[0], existing.x) &&
+                    if (
+                        approxEqual(value[0], existing.x) &&
                         approxEqual(value[1], existing.y) &&
                         approxEqual(value[2], existing.z) &&
-                        approxEqual(value[3], existing.w)) {
+                        approxEqual(value[3], existing.w)
+                    ) {
                         callSetter = false;
                     }
                 } else if (property === 'type') {
@@ -75,17 +80,9 @@ editor.once('load', () => {
                     const aabbCenter = obj.get(`components.${component}.aabbCenter`);
                     const aabbHalfExtents = obj.get(`components.${component}.aabbHalfExtents`);
 
-                    if (aabbCenter && aabbHalfExtents) {
-                        entity[component].customAabb = new pc.BoundingBox(new pc.Vec3(aabbCenter), new pc.Vec3(aabbHalfExtents));
+                    if (Array.isArray(aabbCenter) && Array.isArray(aabbHalfExtents)) {
+                        entity[component].customAabb = new BoundingBox(new Vec3(aabbCenter), new Vec3(aabbHalfExtents));
                     }
-                    callSetter = false;
-                }
-            } else if (component === 'collision') {
-                if (property === 'angularOffset') {
-                    const v = obj.get('components.collision.angularOffset');
-                    const q = entity[component].angularOffset;
-                    q.setFromEulerAngles(v[0], v[1], v[2]);
-                    entity[component].angularOffset = q;
                     callSetter = false;
                 }
             }
@@ -99,7 +96,7 @@ editor.once('load', () => {
         }
 
         // subscribe to changes
-        obj.on('*:set', (path, value) => {
+        obj.on('*:set', (path: string, value: unknown) => {
             if (obj._silent || !path.startsWith('components')) {
                 return;
             }
@@ -149,7 +146,7 @@ editor.once('load', () => {
             }
         });
 
-        const onInsertOrRemove = function (path, value) {
+        const onInsertOrRemove = function (path: string, value: unknown): void {
             if (obj._silent || !path.startsWith('components')) {
                 return;
             }
@@ -181,7 +178,7 @@ editor.once('load', () => {
         obj.on('*:insert', onInsertOrRemove);
         obj.on('*:remove', onInsertOrRemove);
 
-        obj.on('*:unset', (path) => {
+        obj.on('*:unset', (path: string) => {
             if (obj._silent || !path.startsWith('components')) {
                 return;
             }
@@ -224,7 +221,7 @@ editor.once('load', () => {
         });
     });
 
-    function resolveEntityReference(app, entity, component, field) {
+    function resolveEntityReference(app: Application, entity: Entity, component: string, field: string): void {
         if (!entity[component]) {
             return;
         }
@@ -236,7 +233,7 @@ editor.once('load', () => {
         }
     }
 
-    function recurseFindGuids(entity, result) {
+    function recurseFindGuids(entity: any, result: Record<string, boolean>): void {
         result[entity.get('resource_id')] = true;
         const children = entity.getRaw('children');
         children.forEach((child) => {
@@ -251,7 +248,7 @@ editor.once('load', () => {
         });
     }
 
-    editor.method('viewport:resolveEntityReferences', (entity) => {
+    editor.method('viewport:resolveEntityReferences', (entity: any) => {
         const app = editor.call('viewport:app');
         if (!app) {
             return;
@@ -263,11 +260,11 @@ editor.once('load', () => {
         }
 
         const components = editor.call('components:list');
-        components.forEach((component) => {
+        components.forEach((component: string) => {
             const store = app.systems[component]?.store;
             if (store) {
                 const entityFields = editor.call('components:getFieldsOfType', component, 'entity');
-                entityFields.forEach((field) => {
+                entityFields.forEach((field: string) => {
                     if (entity) {
                         for (const id in guids) {
                             if (!store[id]) {

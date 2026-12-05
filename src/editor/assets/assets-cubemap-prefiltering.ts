@@ -1,39 +1,46 @@
+import type { Observer } from '@playcanvas/observer';
 import {
-    readGPUPixels,
-    pixelsToPngBlob
-} from './assets-utils.ts';
+    ADDRESS_CLAMP_TO_EDGE,
+    EnvLighting,
+    PIXELFORMAT_RGBA8,
+    reprojectTexture,
+    Texture,
+    TEXTURETYPE_RGBM
+} from 'playcanvas';
+import type { AppBase } from 'playcanvas';
+
+import { readGPUPixels, pixelsToPngBlob } from './assets-utils';
 
 editor.once('load', () => {
-
     let app = null;
 
-    editor.once('viewport:load', (application) => {
+    editor.once('viewport:load', (application: AppBase) => {
         app = application;
     });
 
-    function generatePrefilteredCubemap(cubemap) {
+    function generatePrefilteredCubemap(cubemap: Texture) {
         const device = cubemap.device;
 
         // generate a 128x128 cubemap with mipmaps to act as lighting source
-        const lightingSource = pc.EnvLighting.generateLightingSource(cubemap);
+        const lightingSource = EnvLighting.generateLightingSource(cubemap);
 
         // generate prefiltered lighting data
         const specPower = [undefined, 512, 128, 32, 8, 2, 1, 1];
         const levels = [];
         for (let i = 0; i < specPower.length; ++i) {
-            const level = new pc.Texture(device, {
+            const level = new Texture(device, {
                 cubemap: true,
                 name: `skyboxPrefilter${i}`,
                 width: 128 >> i,
                 height: 128 >> i,
                 type: cubemap.type,
-                addressU: pc.ADDRESS_CLAMP_TO_EDGE,
-                addressV: pc.ADDRESS_CLAMP_TO_EDGE,
+                addressU: ADDRESS_CLAMP_TO_EDGE,
+                addressV: ADDRESS_CLAMP_TO_EDGE,
                 fixCubemapSeams: true,
                 mipmaps: false
             });
 
-            pc.reprojectTexture(lightingSource, level, {
+            reprojectTexture(lightingSource, level, {
                 distribution: i === 0 ? 'none' : 'ggx',
                 specularPower: specPower[i],
                 numSamples: i === 0 ? 1 : 2048
@@ -50,14 +57,14 @@ editor.once('load', () => {
 
         lightingSource.destroy();
 
-        return new pc.Texture(device, {
+        return new Texture(device, {
             cubemap: true,
             name: 'filteredCubemap',
             width: 128,
             height: 128,
             type: cubemap.type,
-            addressU: pc.ADDRESS_CLAMP_TO_EDGE,
-            addressV: pc.ADDRESS_CLAMP_TO_EDGE,
+            addressU: ADDRESS_CLAMP_TO_EDGE,
+            addressV: ADDRESS_CLAMP_TO_EDGE,
             fixCubemapSeams: true,
             levels: levels
         });
@@ -67,11 +74,11 @@ editor.once('load', () => {
      * Generate an in-memory DDS representation of this texture. Only works on RGBA8 textures.
      * Currently, only used by the Editor to write prefiltered cubemaps to DDS format.
      *
-     * @returns {ArrayBuffer} Buffer containing the DDS data.
+     * @returns Buffer containing the DDS data.
      * @ignore
      */
-    function getDds(texture) {
-        if (texture.format !== pc.PIXELFORMAT_RGBA8) {
+    function getDds(texture: Texture): ArrayBuffer | undefined {
+        if (texture.format !== PIXELFORMAT_RGBA8) {
             console.error('Only RGBA8 textures are supported');
             return undefined;
         }
@@ -148,10 +155,10 @@ editor.once('load', () => {
         header[20] = DDS_PIXELFLAGS_RGBA8;
         header[21] = 0; // fourcc
         header[22] = 32; // bpp
-        header[23] = 0x00FF0000; // R mask
-        header[24] = 0x0000FF00; // G mask
-        header[25] = 0x000000FF; // B mask
-        header[26] = 0xFF000000; // A mask
+        header[23] = 0x00ff0000; // R mask
+        header[24] = 0x0000ff00; // G mask
+        header[25] = 0x000000ff; // B mask
+        header[26] = 0xff000000; // A mask
         header[27] = caps;
         header[28] = caps2;
         header[29] = 0;
@@ -171,7 +178,8 @@ editor.once('load', () => {
         } else {
             for (let face = 0; face < 6; face++) {
                 for (let i = 0; i < texture._levels.length; i++) {
-                    const level = texture._levels[i][face];
+                    const levelFaces = texture._levels[i];
+                    const level = levelFaces[face];
                     const mip = new Uint8Array(buff, offset, level.length);
                     for (let j = 0; j < level.length; j++) {
                         mip[j] = level[j];
@@ -184,11 +192,11 @@ editor.once('load', () => {
         return buff;
     }
 
-    const generateCubemap = (cubemapAsset, cubemap) => {
+    const generateCubemap = (cubemapAsset: Observer, cubemap: Texture) => {
         const texture = generatePrefilteredCubemap(cubemap);
         const blob = new Blob([getDds(texture)], { type: 'image/dds' });
         texture.destroy();
-        cubemapAsset.set('data.rgbm', cubemap.type === pc.TEXTURETYPE_RGBM);
+        cubemapAsset.set('data.rgbm', cubemap.type === TEXTURETYPE_RGBM);
 
         return Promise.resolve({
             blob: blob,
@@ -197,18 +205,18 @@ editor.once('load', () => {
     };
 
     // given a cubemap with mipmaps, generate a prefiltered atlas
-    const generatePrefilteredAtlas = (cubemap) => {
+    const generatePrefilteredAtlas = (cubemap: Texture) => {
         const device = cubemap.device;
-        const lighting = pc.EnvLighting.generateLightingSource(cubemap, {
+        const lighting = EnvLighting.generateLightingSource(cubemap, {
             size: 256
         });
         lighting.anisotropy = device.maxAnisotropy;
-        const result = pc.EnvLighting.generateAtlas(lighting);
+        const result = EnvLighting.generateAtlas(lighting);
         lighting.destroy();
         return result;
     };
 
-    const generateEnvAtlas = async (cubemapAsset, cubemap) => {
+    const generateEnvAtlas = async (cubemapAsset: Observer, cubemap: Texture) => {
         // generate env atlas
         const envAtlas = generatePrefilteredAtlas(cubemap);
 
@@ -227,46 +235,57 @@ editor.once('load', () => {
         };
     };
 
-    editor.method('assets:cubemaps:prefilter', (cubemapAsset, generateLegacyCubemap, callback) => {
-        if (!app) {
-            // webgl not available
-            callback(new Error('webgl not available'));
-            return;
-        }
+    editor.method(
+        'assets:cubemaps:prefilter',
+        (
+            cubemapAsset: Observer,
+            generateLegacyCubemap: boolean,
+            callback: (err: Error | null, data?: unknown) => void
+        ) => {
+            if (!app) {
+                // webgl not available
+                callback(new Error('webgl not available'));
+                return;
+            }
 
-        const onLoaded = (cubemap) => {
-            (generateLegacyCubemap ? generateCubemap : generateEnvAtlas)(cubemapAsset, cubemap)
-            .then((result) => {
-                // upload blob as dds
-                editor.call('assets:uploadFile', {
-                    file: result.blob,
-                    name: cubemapAsset.get('name') + result.extension,
-                    asset: cubemapAsset,
-                    type: 'cubemap'
-                }, (err, data) => {
-                    if (callback) {
-                        callback(err, data);
-                    }
+            const onLoaded = (cubemap: Texture) => {
+                (generateLegacyCubemap ? generateCubemap : generateEnvAtlas)(cubemapAsset, cubemap).then((result) => {
+                    // name only the file: a name renames the cubemap asset, which would gain another
+                    // extension on every prefilter
+                    editor.call(
+                        'assets:uploadFile',
+                        {
+                            file: result.blob,
+                            filename: cubemapAsset.get('name') + result.extension,
+                            asset: cubemapAsset,
+                            type: 'cubemap'
+                        },
+                        (err, data) => {
+                            if (callback) {
+                                callback(err, data);
+                            }
+                        }
+                    );
                 });
-            });
-        };
+            };
 
-        const asset = app.assets.get(parseInt(cubemapAsset.get('id'), 10));
-        if (asset) {
-            if (asset.resource) {
-                onLoaded(asset.resource);
-            } else {
-                asset.once('load', (asset) => {
+            const asset = app.assets.get(parseInt(cubemapAsset.get('id'), 10));
+            if (asset) {
+                if (asset.resource) {
                     onLoaded(asset.resource);
-                });
-                app.assets.load(asset);
+                } else {
+                    asset.once('load', () => {
+                        onLoaded(asset.resource);
+                    });
+                    app.assets.load(asset);
+                }
             }
         }
-    });
+    );
 
     // invalidate prefiltering data on cubemaps
     // when one of face textures file is changed
-    editor.on('assets:add', (asset) => {
+    editor.on('assets:add', (asset: Observer) => {
         if (asset.get('type') !== 'cubemap') {
             return;
         }
@@ -282,11 +301,28 @@ editor.once('load', () => {
             asset.set('file', null);
         };
 
-        const watchTexture = function (ind, id) {
-            if (asset._textures[ind]) {
-                asset._textures[ind].unbind();
+        // the engine reads rgbm from the cubemap, so follow the faces as assigning one does
+        const syncRgbm = (_value: boolean, _old: boolean, remote: boolean) => {
+            if (remote || !editor.call('permissions:write')) {
+                return;
             }
 
+            const rgbm = asset.get('data.textures').every((id: number) => {
+                const texture = id >= 0 && editor.call('assets:get', id);
+                return !texture || !!texture.get('data.rgbm');
+            });
+            if (asset.get('data.rgbm') === rgbm) {
+                return;
+            }
+
+            const history = asset.history.enabled;
+            asset.history.enabled = false;
+            asset.set('data.rgbm', rgbm);
+            asset.history.enabled = history;
+        };
+
+        const watchTexture = function (ind: number, id: string | number) {
+            asset._textures[ind]?.forEach((evt) => evt.unbind());
             asset._textures[ind] = null;
 
             if (!id) {
@@ -296,18 +332,21 @@ editor.once('load', () => {
             const texture = editor.call('assets:get', id);
             if (texture) {
                 const fileSet = texture.get('file');
-                asset._textures[ind] = texture.on('file.hash:set', () => {
-                    // react only to file changes
-                    if (fileSet) {
-                        invalidate();
-                    }
-                });
+                asset._textures[ind] = [
+                    texture.on('file.hash:set', () => {
+                        // react only to file changes
+                        if (fileSet) {
+                            invalidate();
+                        }
+                    }),
+                    texture.on('data.rgbm:set', syncRgbm)
+                ];
             }
         };
 
-        const watchFace = function (ind) {
+        const watchFace = function (ind: number) {
             // update watching on face change
-            asset.on(`data.textures.${ind}:set`, (id) => {
+            asset.on(`data.textures.${ind}:set`, (id: string | number) => {
                 watchTexture(ind, id);
             });
             // start watching

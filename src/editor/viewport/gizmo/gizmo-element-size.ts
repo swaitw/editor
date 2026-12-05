@@ -1,11 +1,27 @@
-import { GIZMO_MASK } from '../../../core/constants.ts';
-import { createColorMaterial } from '../viewport-color-material.ts';
+import {
+    BlendState,
+    BLENDEQUATION_ADD,
+    BLENDMODE_ONE_MINUS_SRC_ALPHA,
+    BLENDMODE_SRC_ALPHA,
+    Color,
+    Entity,
+    Mat4,
+    math,
+    PROJECTION_PERSPECTIVE,
+    Vec3
+} from 'playcanvas';
+import type { AppBase } from 'playcanvas';
+
+import { GIZMO_MASK } from '@/core/constants';
+import type { EntityObserver } from '@/editor-api';
+
+import { createColorMaterial } from '../viewport-color-material';
 
 editor.once('load', () => {
-    const vecA = new pc.Vec3();
-    const vecB = new pc.Vec3();
-    const vecC = new pc.Vec3();
-    const vecD = new pc.Vec3();
+    const vecA = new Vec3();
+    const vecB = new Vec3();
+    const vecC = new Vec3();
+    const vecD = new Vec3();
 
     let selectedEntity = null;
 
@@ -13,21 +29,21 @@ editor.once('load', () => {
     let moving = false;
     let mouseTap = null;
     let mouseTapMoved = false;
-    const pickStart = new pc.Vec3();
-    const posCameraLast = new pc.Vec3();
+    const pickStart = new Vec3();
+    const posCameraLast = new Vec3();
 
     let posStart = [];
     const posCurrent = [];
     const sizeStart = [0, 0];
     const sizeCurrent = [0, 0];
-    const startWorldCorners = [new pc.Vec3(), new pc.Vec3(), new pc.Vec3(), new pc.Vec3()];
-    const worldToEntitySpace = new pc.Mat4();
-    const entitySpaceToParentSpace = new pc.Mat4();
+    const startWorldCorners = [new Vec3(), new Vec3(), new Vec3(), new Vec3()];
+    const worldToEntitySpace = new Mat4();
+    const entitySpaceToParentSpace = new Mat4();
     let dirty = false;
 
-    let offset = new pc.Vec3();
-    const localOffset = new pc.Vec3();
-    const offsetWithPivot = new pc.Vec3();
+    let offset = new Vec3();
+    const localOffset = new Vec3();
+    const offsetWithPivot = new Vec3();
 
     const createGizmo = function () {
         const obj = {
@@ -38,26 +54,31 @@ editor.once('load', () => {
             handle: null
         };
 
-        obj.root = new pc.Entity();
+        obj.root = new Entity();
         obj.root.enabled = false;
 
-        const createMaterial = function (color) {
+        const createMaterial = function (color: Color) {
             const mat = createColorMaterial();
             mat.color = color;
             if (color.a !== 1) {
-                mat.blendState = new pc.BlendState(true, pc.BLENDEQUATION_ADD, pc.BLENDMODE_SRC_ALPHA, pc.BLENDMODE_ONE_MINUS_SRC_ALPHA);
+                mat.blendState = new BlendState(
+                    true,
+                    BLENDEQUATION_ADD,
+                    BLENDMODE_SRC_ALPHA,
+                    BLENDMODE_ONE_MINUS_SRC_ALPHA
+                );
             }
             mat.update();
             return mat;
         };
 
-        obj.matInactive = createMaterial(new pc.Color(1, 1, 0, 0.5));
-        obj.matActive = createMaterial(new pc.Color(1, 1, 0, 1));
+        obj.matInactive = createMaterial(new Color(1, 1, 0, 0.5));
+        obj.matActive = createMaterial(new Color(1, 1, 0, 1));
 
         const layer = editor.call('gizmo:layers', 'Axis Gizmo');
 
         const createHandle = function () {
-            const sphere = new pc.Entity();
+            const sphere = new Entity();
             sphere.addComponent('model', {
                 type: 'sphere',
                 layers: [layer.id]
@@ -79,18 +100,22 @@ editor.once('load', () => {
     };
 
     const gizmoEnabled = function () {
-        if (editor.call('gizmo:type') === 'resize' && editor.call('permissions:write') && editor.api.globals.selection.items.length === 1) {
-            return (selectedEntity && selectedEntity.has('components.element') && selectedEntity.entity);
+        if (
+            editor.call('gizmo:type') === 'resize' &&
+            editor.call('permissions:write') &&
+            editor.api.globals.selection.items.length === 1
+        ) {
+            return selectedEntity && selectedEntity.has('components.element') && selectedEntity.entity;
         }
 
         return false;
     };
 
-    editor.once('viewport:load', (app) => {
+    editor.once('viewport:load', (app: AppBase) => {
         const gizmo = createGizmo();
         app.root.addChild(gizmo.root);
 
-        const pickPlane = function (x, y) {
+        const pickPlane = function (x: number, y: number): Vec3 {
             const camera = editor.call('camera:current');
             const entity = selectedEntity.entity;
 
@@ -100,9 +125,9 @@ editor.once('load', () => {
             const rayDirection = vecB.set(0, 0, 0);
 
             vecC.copy(entity.forward);
-            const planeNormal = vecC.scale(-1);
+            const planeNormal = vecC.mulScalar(-1);
 
-            if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+            if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
                 rayDirection.copy(posMouse).sub(rayOrigin).normalize();
             } else {
                 rayOrigin.add(posMouse);
@@ -112,12 +137,12 @@ editor.once('load', () => {
             const rayPlaneDot = planeNormal.dot(rayDirection);
             const planeDist = posEntity.dot(planeNormal);
             const pointPlaneDist = (planeNormal.dot(rayOrigin) - planeDist) / rayPlaneDot;
-            const pickedPos = rayDirection.scale(-pointPlaneDist).add(rayOrigin);
+            const pickedPos = rayDirection.mulScalar(-pointPlaneDist).add(rayOrigin);
 
             return pickedPos;
         };
 
-        editor.on('selector:add', (item, type) => {
+        editor.on('selector:add', (item: EntityObserver, type: string) => {
             if (type !== 'entity') {
                 return;
             }
@@ -127,13 +152,13 @@ editor.once('load', () => {
             }
         });
 
-        editor.on('selector:remove', (item, type) => {
+        editor.on('selector:remove', (item: EntityObserver, type: string) => {
             if (selectedEntity === item) {
                 selectedEntity = null;
             }
         });
 
-        editor.on('viewport:gizmoUpdate', (dt) => {
+        editor.on('viewport:gizmoUpdate', (dt: number) => {
             gizmo.root.enabled = gizmoEnabled();
             if (!gizmo.root.enabled) {
                 return;
@@ -149,12 +174,12 @@ editor.once('load', () => {
             const worldCorners = entity.element.worldCorners;
 
             for (let i = 0; i < 4; i++) {
-                if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+                if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
                     const dot = vecA.copy(worldCorners[i]).sub(posCamera).dot(camera.forward);
-                    const denom = 1280 / (2 * Math.tan(camera.camera.fov * pc.math.DEG_TO_RAD / 2));
+                    const denom = 1280 / (2 * Math.tan((camera.camera.fov * math.DEG_TO_RAD) / 2));
                     scale = Math.max(0.0001, (dot / denom) * 150) * gizmoSize;
                 } else {
-                    scale = camera.camera.orthoHeight / 3 * gizmoSize;
+                    scale = (camera.camera.orthoHeight / 3) * gizmoSize;
                 }
 
                 gizmo.handles[i].setPosition(worldCorners[i]);
@@ -175,22 +200,26 @@ editor.once('load', () => {
                     const pivot = entity.element.pivot;
                     let px, py, sx, sy;
 
-                    if (gizmo.handle === gizmo.handles[0]) { // bottom left
+                    if (gizmo.handle === gizmo.handles[0]) {
+                        // bottom left
                         px = 1 - pivot.x;
                         py = 1 - pivot.y;
                         sx = -1;
                         sy = -1;
-                    } else if (gizmo.handle === gizmo.handles[1]) { // bottom right
+                    } else if (gizmo.handle === gizmo.handles[1]) {
+                        // bottom right
                         px = pivot.x;
                         py = 1 - pivot.y;
                         sx = 1;
                         sy = -1;
-                    } else if (gizmo.handle === gizmo.handles[2]) { // top right
+                    } else if (gizmo.handle === gizmo.handles[2]) {
+                        // top right
                         px = pivot.x;
                         py = pivot.y;
                         sx = 1;
                         sy = 1;
-                    } else if (gizmo.handle === gizmo.handles[3]) { // top left
+                    } else if (gizmo.handle === gizmo.handles[3]) {
+                        // top left
                         px = 1 - pivot.x;
                         py = pivot.y;
                         sx = -1;
@@ -227,10 +256,9 @@ editor.once('load', () => {
 
             posCameraLast.copy(posCamera);
             mouseTapMoved = false;
-
         });
 
-        const onTapStart = function (tap) {
+        const onTapStart = function (tap: { button: number; x: number; y: number }) {
             if (moving || tap.button !== 0) {
                 return;
             }
@@ -249,24 +277,24 @@ editor.once('load', () => {
                 sizeStart[0] = selectedEntity.get('components.element.width');
                 sizeStart[1] = selectedEntity.get('components.element.height');
                 worldToEntitySpace.copy(selectedEntity.entity.getWorldTransform()).invert();
-                entitySpaceToParentSpace.copy(selectedEntity.entity.parent.getWorldTransform()).invert().mul(selectedEntity.entity.getWorldTransform());
+                entitySpaceToParentSpace
+                    .copy(selectedEntity.entity.parent.getWorldTransform())
+                    .invert()
+                    .mul(selectedEntity.entity.getWorldTransform());
 
                 for (let i = 0; i < 4; i++) {
                     startWorldCorners[i].copy(selectedEntity.entity.element.worldCorners[i]);
                 }
-
             }
 
             if (gizmo.root.enabled) {
                 pickStart.copy(pickPlane(tap.x, tap.y));
             }
 
-            editor.call('gizmo:translate:visible', false);
-            editor.call('gizmo:rotate:visible', false);
-            editor.call('gizmo:scale:visible', false);
+            editor.emit('gizmo:transform:visible', false);
         };
 
-        const onTapMove = function (tap) {
+        const onTapMove = function (tap: { x: number; y: number }) {
             if (!moving) {
                 return;
             }
@@ -275,7 +303,7 @@ editor.once('load', () => {
             mouseTapMoved = true;
         };
 
-        const onTapEnd = function (tap) {
+        const onTapEnd = function (tap: { button: number }) {
             if (tap.button !== 0) {
                 return;
             }
@@ -289,9 +317,7 @@ editor.once('load', () => {
             moving = false;
             mouseTap = tap;
 
-            editor.call('gizmo:translate:visible', true);
-            editor.call('gizmo:rotate:visible', true);
-            editor.call('gizmo:scale:visible', true);
+            editor.emit('gizmo:transform:visible', true);
             editor.call('viewport:pick:state', true);
 
             if (selectedEntity) {
@@ -338,7 +364,7 @@ editor.once('load', () => {
             }
         };
 
-        editor.on('viewport:pick:hover', (node, picked) => {
+        editor.on('viewport:pick:hover', (node: Entity | null, picked: unknown) => {
             if (!node || gizmo.handles.indexOf(node) === -1) {
                 if (gizmo.handle) {
                     gizmo.handle = null;
@@ -353,11 +379,11 @@ editor.once('load', () => {
                     }
                 }
             } else if (!gizmo.handle || gizmo.handle !== node) {
-
                 gizmo.handle = node;
 
                 for (let i = 0; i < 4; i++) {
-                    gizmo.handles[i].model.meshInstances[0].material = (gizmo.handles[i] === node ? gizmo.matActive : gizmo.matInactive);
+                    gizmo.handles[i].model.meshInstances[0].material =
+                        gizmo.handles[i] === node ? gizmo.matActive : gizmo.matInactive;
                 }
 
                 if (!evtTapStart) {

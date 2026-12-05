@@ -1,8 +1,11 @@
-import { ObserverSync } from '../../common/observer-sync.ts';
-import { formatter as f } from '../../common/utils.ts';
-import { GAMMA_NONE, GAMMA_SRGB } from '../../core/constants.ts';
+import type { Observer } from '@playcanvas/observer';
+import { GAMMA_NONE, GAMMA_SRGB } from 'playcanvas';
 
-/** @import { Observer } from '@playcanvas/observer' */
+import { trackMigration } from '@/common/migration-metrics';
+import { ObserverSync } from '@/common/observer-sync';
+import { formatter as f } from '@/common/utils';
+
+import { isUnsetPriorityScripts } from './priority-scripts';
 
 editor.once('load', () => {
     const schema = editor.api.globals.schema;
@@ -26,8 +29,10 @@ editor.once('load', () => {
         }
 
         // remove priority_scripts
-        if (editor.api.globals.realtime.scenes.current.data.settings.priority_scripts === undefined &&
-            settings.has('priority_scripts')) {
+        if (
+            isUnsetPriorityScripts(editor.api.globals.realtime.scenes.current.data.settings.priority_scripts) &&
+            settings.has('priority_scripts')
+        ) {
             settings.unset('priority_scripts');
         }
 
@@ -42,6 +47,7 @@ editor.once('load', () => {
     let entitiesLoaded = false;
     let projectUserSettingsLoaded = false;
     let migrateEntityHandle = null;
+    let reloading = false;
     const migrateCameraSettings = () => {
         if (!entitiesLoaded || !projectUserSettingsLoaded) {
             return;
@@ -49,7 +55,7 @@ editor.once('load', () => {
 
         // migrate entities
         // NOTE: Defaults are set so we need to force the update
-        const migrateEntity = (entity) => {
+        const migrateEntity = (entity: Observer) => {
             // Defeer the migration to the next frame to ensure entity document has been created
             setTimeout(() => {
                 entity.history.enabled = false;
@@ -93,6 +99,18 @@ editor.once('load', () => {
         migrateEntityHandle = editor.on('entities:add', migrateEntity);
 
         editor.call('status:clear');
+        if (editor.call('permissions:write') && !reloading) {
+            reloading = true;
+
+            // reloading before the server has the changes loses them, and the next load migrates again
+            setTimeout(() => {
+                const projectSettings = editor.call('settings:project');
+                projectSettings.set('engineV2', true);
+                projectSettings.whenNothingPending(() => {
+                    editor.api.globals.realtime.scenes.current.whenNothingPending(() => window.location.reload());
+                });
+            });
+        }
     };
     if (!editor.projectEngineV2) {
         editor.on('entities:load', () => {
@@ -107,7 +125,7 @@ editor.once('load', () => {
         settings.on('render.tonemapping:set', migrateCameraSettings);
     }
 
-    editor.on('sceneSettings:load', (settings) => {
+    editor.on('sceneSettings:load', (settings: Observer) => {
         // sync scene settings
         if (!settings.sync) {
             settings.sync = new ObserverSync({
@@ -116,12 +134,12 @@ editor.once('load', () => {
             });
 
             // client > server
-            settings.sync.on('op', (op) => {
+            settings.sync.on('op', (op: unknown) => {
                 editor.call('realtime:scene:op', op);
             });
 
             // server > client
-            editor.on('realtime:scene:op:settings', (op) => {
+            editor.on('realtime:scene:op:settings', (op: unknown) => {
                 settings.sync.write(op);
             });
         }
@@ -144,6 +162,7 @@ editor.once('load', () => {
         settings.sync.enabled = editor.call('permissions:write');
 
         // gamma correction migration
+        const tracked = trackMigration('settings.scene', settings, editor.call('realtime:scene')?.data?.settings);
         const oldGammaCorrection = settings.get('render.gamma_correction');
         if (oldGammaCorrection !== GAMMA_NONE && oldGammaCorrection !== GAMMA_SRGB) {
             const gammaCorrection = GAMMA_SRGB;
@@ -156,6 +175,7 @@ editor.once('load', () => {
             editor.call('console:log:settings', settings, msg);
         }
 
+        tracked();
         settings.history.enabled = history;
         settings.sync.enabled = sync;
     });

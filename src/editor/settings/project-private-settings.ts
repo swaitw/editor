@@ -1,5 +1,7 @@
 import { ObserverHistory } from '@playcanvas/observer';
 
+import { config } from '@/editor/config';
+
 editor.once('load', () => {
     // this used to have facebook settings
     // but we removed those so leaving this here in case
@@ -14,7 +16,6 @@ editor.once('load', () => {
         deferLoad: true,
         data: projectPrivateSettings
     });
-
 
     // add history
     settings.history = new ObserverHistory({
@@ -100,5 +101,4 @@ editor.once('load', () => {
             }
         });
     }
-
 });

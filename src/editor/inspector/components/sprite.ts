@@ -1,133 +1,151 @@
+import type { ObserverList } from '@playcanvas/observer';
 import { Panel, Container, Button } from '@playcanvas/pcui';
+import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from 'playcanvas';
 
-import { ComponentInspector } from './component.ts';
-import { deepCopy } from '../../../common/utils.ts';
-import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from '../../../core/constants.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { deepCopy } from '@/common/utils';
+import type { EntityObserver } from '@/editor-api';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { TemplateOverrideInspector } from '../../templates/templates-override-inspector.js';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const COMPONENT_ATTRIBUTES = [{
-    label: 'Type',
-    path: 'components.sprite.type',
-    type: 'select',
-    args: {
-        type: 'string',
-        options: [{
-            v: 'simple', t: 'Simple'
-        }, {
-            v: 'animated', t: 'Animated'
-        }]
-    }
-}, {
-    label: 'Sprite',
-    path: 'components.sprite.spriteAsset',
-    type: 'asset',
-    args: {
-        assetType: 'sprite'
-    }
-}, {
-    label: 'Frame',
-    path: 'components.sprite.frame',
-    type: 'number',
-    args: {
-        min: 0,
-        precision: 0
-    }
-}, {
-    label: 'Width',
-    path: 'components.sprite.width',
-    type: 'number'
-}, {
-    label: 'Height',
-    path: 'components.sprite.height',
-    type: 'number'
-}, {
-    label: 'Color',
-    path: 'components.sprite.color',
-    type: 'rgb'
-}, {
-    label: 'Opacity',
-    path: 'components.sprite.opacity',
-    type: 'slider',
-    args: {
-        min: 0,
-        max: 1,
-        precision: 3
-    }
-}, {
-    label: 'Flip X',
-    path: 'components.sprite.flipX',
-    type: 'boolean'
-}, {
-    label: 'Flip Y',
-    path: 'components.sprite.flipY',
-    type: 'boolean'
-}, {
-    label: 'Speed',
-    path: 'components.sprite.speed',
-    type: 'number'
-}, {
-    label: 'Batch Group',
-    path: 'components.sprite.batchGroupId',
-    type: 'batchgroup'
-}, {
-    label: 'Layers',
-    path: 'components.sprite.layers',
-    type: 'layers',
-    args: {
-        excludeLayers: [
-            LAYERID_DEPTH,
-            LAYERID_SKYBOX,
-            LAYERID_IMMEDIATE
-        ]
-    }
-}, {
-    label: 'Draw Order',
-    path: 'components.sprite.drawOrder',
-    type: 'number'
-}, {
-    label: 'Auto Play',
-    path: 'components.sprite.autoPlayClip',
-    type: 'select',
-    args: {
-        type: 'string',
-        allowNull: true,
-        options: []
-    }
-}];
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
 
-/**
- * @type {Attribute[]}
- */
-const CLIP_ATTRIBUTES = [{
-    label: 'Name',
-    path: 'components.sprite.clips.$.name',
-    type: 'string'
-}, {
-    label: 'Loop',
-    path: 'components.sprite.clips.$.loop',
-    type: 'boolean'
-}, {
-    label: 'Frames Per Second',
-    path: 'components.sprite.clips.$.fps',
-    type: 'number',
-    args: {
-        step: 1
+const COMPONENT_ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Type',
+        path: 'components.sprite.type',
+        type: 'select',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'simple',
+                    t: 'Simple'
+                },
+                {
+                    v: 'animated',
+                    t: 'Animated'
+                }
+            ]
+        }
+    },
+    {
+        label: 'Sprite',
+        path: 'components.sprite.spriteAsset',
+        type: 'asset',
+        args: {
+            assetType: 'sprite'
+        }
+    },
+    {
+        label: 'Frame',
+        path: 'components.sprite.frame',
+        type: 'number',
+        args: {
+            min: 0,
+            precision: 0
+        }
+    },
+    {
+        label: 'Width',
+        path: 'components.sprite.width',
+        type: 'number'
+    },
+    {
+        label: 'Height',
+        path: 'components.sprite.height',
+        type: 'number'
+    },
+    {
+        label: 'Color',
+        path: 'components.sprite.color',
+        type: 'rgb'
+    },
+    {
+        label: 'Opacity',
+        path: 'components.sprite.opacity',
+        type: 'slider',
+        args: {
+            min: 0,
+            max: 1,
+            precision: 3
+        }
+    },
+    {
+        label: 'Flip X',
+        path: 'components.sprite.flipX',
+        type: 'boolean'
+    },
+    {
+        label: 'Flip Y',
+        path: 'components.sprite.flipY',
+        type: 'boolean'
+    },
+    {
+        label: 'Speed',
+        path: 'components.sprite.speed',
+        type: 'number'
+    },
+    {
+        label: 'Batch Group',
+        path: 'components.sprite.batchGroupId',
+        type: 'batchgroup'
+    },
+    {
+        label: 'Layers',
+        path: 'components.sprite.layers',
+        type: 'layers',
+        args: {
+            excludeLayers: [LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE]
+        }
+    },
+    {
+        label: 'Draw Order',
+        path: 'components.sprite.drawOrder',
+        type: 'number'
+    },
+    {
+        label: 'Auto Play',
+        path: 'components.sprite.autoPlayClip',
+        type: 'select',
+        args: {
+            type: 'string',
+            allowNull: true,
+            options: []
+        }
     }
-}, {
-    label: 'Sprite',
-    path: 'components.sprite.clips.$.spriteAsset',
-    type: 'asset',
-    args: {
-        assetType: 'sprite'
+];
+
+const CLIP_ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Name',
+        path: 'components.sprite.clips.$.name',
+        type: 'string'
+    },
+    {
+        label: 'Loop',
+        path: 'components.sprite.clips.$.loop',
+        type: 'boolean'
+    },
+    {
+        label: 'Frames Per Second',
+        path: 'components.sprite.clips.$.fps',
+        type: 'number',
+        args: {
+            step: 1
+        }
+    },
+    {
+        label: 'Sprite',
+        path: 'components.sprite.clips.$.spriteAsset',
+        type: 'asset',
+        args: {
+            assetType: 'sprite'
+        }
     }
-}];
+];
 
 // add reference fields
 COMPONENT_ATTRIBUTES.forEach((attr) => {
@@ -151,7 +169,7 @@ const CLASS_CLIP = 'sprite-component-inspector-clip';
 const REGEX_CLIP = /^components.sprite.clips.\d+$/;
 const REGEX_CLIP_NAME = /^components.sprite.clips.\d+\.name$/;
 
-function getClipsGroupedByName(entities) {
+function getClipsGroupedByName(entities: EntityObserver[]) {
     const result = {};
 
     // first group clips by name
@@ -174,7 +192,7 @@ function getClipsGroupedByName(entities) {
     return result;
 }
 
-function getCommonClips(entities) {
+function getCommonClips(entities: EntityObserver[]) {
     const result = getClipsGroupedByName(entities);
 
     // then remove all clips who are not shared across all entities
@@ -188,17 +206,30 @@ function getCommonClips(entities) {
 }
 
 class SpriteClipInspector extends Panel {
-    constructor(args) {
-        args = Object.assign({
-            collapsible: true,
-            headerText: args.clipName
-        }, args);
+    _entities: EntityObserver[] | null = null;
+
+    _spriteInspector: SpriteComponentInspector;
+
+    _templateOverridesInspector: TemplateOverrideInspector;
+
+    _clipKeys: string[];
+
+    _attrs: Attribute[];
+
+    _inspector: AttributesInspector;
+
+    constructor(args: Record<string, unknown>) {
+        args = Object.assign(
+            {
+                collapsible: true,
+                headerText: args.clipName
+            },
+            args
+        );
 
         super(args);
 
         this.class.add(CLASS_CLIP);
-
-        this._entities = null;
 
         this._spriteInspector = args.spriteInspector;
         this._templateOverridesInspector = args.templateOverridesInspector;
@@ -208,7 +239,7 @@ class SpriteClipInspector extends Panel {
         this._attrs = deepCopy(CLIP_ATTRIBUTES);
         // replace '$' with the actual clip key
         this._attrs.forEach((attr) => {
-            attr.paths = args.clipKeys.map(key => attr.path.replace('$', key));
+            attr.paths = args.clipKeys.map((key) => attr.path.replace('$', key));
             delete attr.path;
         });
 
@@ -222,25 +253,28 @@ class SpriteClipInspector extends Panel {
         this.append(this._inspector);
 
         if (this._templateOverridesInspector) {
-            this._templateOverridesInspector.registerElementForPath(`components.sprite.clips.${args.clipKeys[0]}`, this);
+            this._templateOverridesInspector.registerElementForPath(
+                `components.sprite.clips.${args.clipKeys[0]}`,
+                this
+            );
         }
 
         const fieldName = this._inspector.getField(this._getPathTo('name'));
         fieldName.on('change', this._onClipNameChange.bind(this));
     }
 
-    _getPathTo(field) {
+    _getPathTo(field: string) {
         return `components.sprite.clips.${this._clipKeys[0]}.${field}`;
     }
 
-    _onClipNameChange(value) {
+    _onClipNameChange(value: string) {
         this.headerText = value;
     }
 
-    _onClickRemove(evt) {
+    _onClickRemove(evt: MouseEvent) {
         super._onClickRemove(evt);
 
-        let prev = {};
+        let prev: Record<string, Record<string, unknown>> = {};
 
         // copy for redo / undo
         const clipKeys = this._clipKeys.slice();
@@ -310,7 +344,7 @@ class SpriteClipInspector extends Panel {
         redo();
     }
 
-    link(entities) {
+    link(entities: EntityObserver[]) {
         this.unlink();
 
         this._entities = entities;
@@ -320,7 +354,7 @@ class SpriteClipInspector extends Panel {
         const fieldName = this._inspector.getField(this._getPathTo('name'));
 
         // if the name already exists show error
-        fieldName.onValidate = (value) => {
+        fieldName.onValidate = (value: string) => {
             if (!value) {
                 return false;
             }
@@ -353,7 +387,19 @@ class SpriteClipInspector extends Panel {
 }
 
 class SpriteComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _assets: ObserverList;
+
+    _containerClips: Container;
+
+    _clipInspectors: Record<string, SpriteClipInspector> = {};
+
+    _btnAddClip: Button;
+
+    _rafClipNameChange: number | null = null;
+
+    _suppressToggleFields = false;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'sprite';
 
@@ -375,8 +421,6 @@ class SpriteComponentInspector extends ComponentInspector {
         });
         this.append(this._containerClips);
 
-        this._clipInspectors = {};
-
         this._btnAddClip = new Button({
             text: 'ADD CLIP',
             icon: 'E120',
@@ -387,10 +431,6 @@ class SpriteComponentInspector extends ComponentInspector {
         this._btnAddClip.on('click', this._onClickAddClip.bind(this));
 
         this.append(this._btnAddClip);
-
-        this._timeoutAfterClipNameChange = null;
-
-        this._suppressToggleFields = false;
 
         ['type', 'spriteAsset'].forEach((field) => {
             this._field(field).on('change', this._toggleFields.bind(this));
@@ -404,7 +444,8 @@ class SpriteComponentInspector extends ComponentInspector {
         // search clips of all entities for the largest key
         let largestKey = 1;
         for (let i = 0; i < entities.length; i++) {
-            const clips = entities[i].get('components.sprite.clips');
+            const entity = entities[i];
+            const clips = entity.get('components.sprite.clips');
             if (!clips) {
                 continue;
             }
@@ -491,7 +532,12 @@ class SpriteComponentInspector extends ComponentInspector {
         redo();
     }
 
-    _createClipInspector(entities, clipName, clipKeys, insertBeforeElement) {
+    _createClipInspector(
+        entities: EntityObserver[],
+        clipName: string,
+        clipKeys: string[],
+        insertBeforeElement?: Element
+    ) {
         const inspector = new SpriteClipInspector({
             clipName: clipName,
             clipKeys: clipKeys,
@@ -514,11 +560,7 @@ class SpriteComponentInspector extends ComponentInspector {
         return inspector;
     }
 
-    _field(name) {
-        return this._attributesInspector.getField(`components.sprite.${name}`);
-    }
-
-    _onSetClip(clipName) {
+    _onSetClip(clipName: string) {
         const existing = this._clipInspectors[clipName];
         if (existing) {
             existing.destroy();
@@ -540,7 +582,7 @@ class SpriteComponentInspector extends ComponentInspector {
         this._updateAutoPlayOptions(commonClips);
     }
 
-    _onUnsetClip(clipName) {
+    _onUnsetClip(clipName: string) {
         const inspector = this._clipInspectors[clipName];
         if (inspector) {
             inspector.destroy();
@@ -550,7 +592,7 @@ class SpriteComponentInspector extends ComponentInspector {
         this._updateAutoPlayOptions();
     }
 
-    _onSetClipName(entity, name, oldName) {
+    _onSetClipName(entity: EntityObserver, name: string, oldName: string) {
         // update autoPlayClip
         if (entity.get('components.sprite.autoPlayClip') === oldName) {
             const history = entity.history.enabled;
@@ -559,14 +601,16 @@ class SpriteComponentInspector extends ComponentInspector {
             entity.history.enabled = history;
         }
 
-        if (this._timeoutAfterClipNameChange) {
-            cancelAnimationFrame(this._timeoutAfterClipNameChange);
+        if (this._rafClipNameChange) {
+            cancelAnimationFrame(this._rafClipNameChange);
         }
 
-        this._timeoutAfterClipNameChange = requestAnimationFrame(this._onAfterClipNameChange.bind(this));
+        this._rafClipNameChange = requestAnimationFrame(this._onAfterClipNameChange.bind(this));
     }
 
     _onAfterClipNameChange() {
+        this._rafClipNameChange = null;
+
         if (!this._entities) {
             return;
         }
@@ -597,18 +641,22 @@ class SpriteComponentInspector extends ComponentInspector {
         this._updateAutoPlayOptions(commonClips);
     }
 
-    _updateAutoPlayOptions(commonClips) {
+    _updateAutoPlayOptions(commonClips?: Record<string, string[]>) {
         commonClips = commonClips || getCommonClips(this._entities);
 
         // fill auto play enum with clip names
-        const autoPlayOptions = [{
-            v: null, t: 'None'
-        }];
+        const autoPlayOptions = [
+            {
+                v: null,
+                t: 'None'
+            }
+        ];
 
         for (const name in commonClips) {
             if (commonClips[name].length === this._entities.length) {
                 autoPlayOptions.push({
-                    v: name, t: name
+                    v: name,
+                    t: name
                 });
             }
         }
@@ -645,34 +693,35 @@ class SpriteComponentInspector extends ComponentInspector {
         this._field('height').parent.hidden = hideSizeFields;
     }
 
-    link(entities) {
-        super.link(entities);
-
+    link(entities: EntityObserver[]) {
         this._suppressToggleFields = true;
-
-        this._attributesInspector.link(entities);
+        super.link(entities);
 
         this._btnAddClip.hidden = false;
 
         // event for new clips
         entities.forEach((e, i) => {
-            this._entityEvents.push(e.on('*:set', (path, value, oldValue) => {
-                if (REGEX_CLIP.test(path)) {
-                    this._onSetClip(value.name);
-                } else if (REGEX_CLIP_NAME.test(path)) {
-                    this._onSetClipName(e, value, oldValue);
-                }
-            }));
+            this._entityEvents.push(
+                e.on('*:set', (path, value, oldValue) => {
+                    if (REGEX_CLIP.test(path)) {
+                        this._onSetClip(value.name);
+                    } else if (REGEX_CLIP_NAME.test(path)) {
+                        this._onSetClipName(e, value, oldValue);
+                    }
+                })
+            );
         });
 
         // event for deleted clips
         entities.forEach((e, i) => {
-            this._entityEvents.push(e.on('*:unset', (path, value) => {
-                if (!REGEX_CLIP.test(path)) {
-                    return;
-                }
-                this._onUnsetClip(value.name);
-            }));
+            this._entityEvents.push(
+                e.on('*:unset', (path, value) => {
+                    if (!REGEX_CLIP.test(path)) {
+                        return;
+                    }
+                    this._onUnsetClip(value.name);
+                })
+            );
         });
 
         // group clips by name to find the ones that are common between entities
@@ -692,7 +741,11 @@ class SpriteComponentInspector extends ComponentInspector {
 
     unlink() {
         super.unlink();
-        this._attributesInspector.unlink();
+
+        if (this._rafClipNameChange) {
+            cancelAnimationFrame(this._rafClipNameChange);
+            this._rafClipNameChange = null;
+        }
 
         for (const key in this._clipInspectors) {
             this._clipInspectors[key].destroy();

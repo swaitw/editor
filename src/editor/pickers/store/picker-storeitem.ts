@@ -1,10 +1,12 @@
 import { Element, Label, Button, Container, LabelGroup, Progress } from '@playcanvas/pcui';
-// @ts-ignore
-import filenamify from 'filenamify/browser'; // eslint-disable-line import/no-unresolved
+import filenamify from 'filenamify/browser';
 import hljs from 'highlight.js/lib/core';
 import javascript from 'highlight.js/lib/languages/javascript';
 
-import { bytesToHuman } from '../../../common/utils.ts';
+import { backend, UNSUPPORTED_TIP } from '@/common/backend';
+import { TooltipHandle } from '@/common/tooltips';
+import { bytesToHuman } from '@/common/utils';
+import { config } from '@/editor/config';
 
 hljs.registerLanguage('javascript', javascript);
 
@@ -24,6 +26,9 @@ let storeItemPanel = null;
 editor.once('load', () => {
     // GLOBAL VARIABLES
 
+    // importing needs the backend's store import
+    const importable = !!backend().storeImport;
+
     // used to display storeitem stats
     let storeItem = null;
 
@@ -40,85 +45,122 @@ editor.once('load', () => {
 
     const isScriptAsset = (asset) => {
         const type = asset.type;
-        return type  === 'script';
+        return type === 'script';
     };
 
     const displayStats = (itemStats) => {
         if (storeItem.size !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Size: ',
-                field: new Label({ class: 'data-label', text: bytesToHuman(storeItem.size) })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Size: ',
+                    field: new Label({ class: 'data-label', text: bytesToHuman(storeItem.size) })
+                }).dom
+            );
         }
 
         if (storeItem.vertexCount !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Vertex count: ',
-                field: new Label({ class: 'data-label', text: storeItem.vertexCount })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Vertex count: ',
+                    field: new Label({ class: 'data-label', text: storeItem.vertexCount })
+                }).dom
+            );
         }
 
         if (storeItem.textureCount !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Texture count: ',
-                field: new Label({ class: 'data-label', text: storeItem.textureCount })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Texture count: ',
+                    field: new Label({ class: 'data-label', text: storeItem.textureCount })
+                }).dom
+            );
         }
 
         if (storeItem.animationCount !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Animation count: ',
-                field: new Label({ class: 'data-label', text: storeItem.animationCount })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Animation count: ',
+                    field: new Label({ class: 'data-label', text: storeItem.animationCount })
+                }).dom
+            );
         }
 
         const date = new Date(storeItem?.modified || null);
-        itemStats.append(new LabelGroup({
-            text: 'Last updated: ',
-            field: new Label({ class: 'data-label', text: date.toLocaleDateString() })
-        }).dom);
+        itemStats.append(
+            new LabelGroup({
+                text: 'Last updated: ',
+                field: new Label({ class: 'data-label', text: date.toLocaleDateString() })
+            }).dom
+        );
 
         if (storeItem.views !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Views: ',
-                field: new Label({ class: 'data-label', text: storeItem.views })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Views: ',
+                    field: new Label({ class: 'data-label', text: storeItem.views })
+                }).dom
+            );
         }
 
         if (storeItem.downloads !== undefined) {
-            itemStats.append(new LabelGroup({
-                text: 'Downloads: ',
-                field: new Label({ class: 'data-label', text: storeItem.downloads })
-            }).dom);
+            itemStats.append(
+                new LabelGroup({
+                    text: 'Downloads: ',
+                    field: new Label({ class: 'data-label', text: storeItem.downloads })
+                }).dom
+            );
         }
     };
 
     // Remove script tags from the URL
-    function removeScript(url) {
+    function removeScript(url: string) {
         return url.replace(/<script\b[^<]*(?:(?!<\/script>)<[^<]*)*<\/script>/gi, '');
     }
 
-    function escapeString(str) {
-        const escaped = str.replace(/[&<>'"]/g, tag => ({
-            '&': '&amp;',
-            '<': '&lt;',
-            '>': '&gt;',
-            '\'': '&#39;',
-            '"': '&quot;'
-        }[tag]));
+    function escapeString(str: string) {
+        const escaped = str.replace(
+            /[&<>'"]/g,
+            (tag) =>
+                ({
+                    '&': '&amp;',
+                    '<': '&lt;',
+                    '>': '&gt;',
+                    "'": '&#39;',
+                    '"': '&quot;'
+                })[tag]
+        );
         return escaped;
     }
 
     const buildLicenseHtml = (license) => {
-        const licenseData = licenses.find(el => el.id === license.id);
+        const licenseData = licenses.find((el) => el.id === license.id);
         if (!licenseData) {
             return '<Error>';
         }
         return `License: <a href="${removeScript(licenseData.url)}" target="_blank" rel="noopener noreferrer">${escapeString(licenseData.name)}</a>`;
     };
 
-    const buildAuthorHtml = (license) => {
-        return `Author: <a href="${removeScript(license.authorUrl)}" target="_blank" rel="noopener noreferrer">${license.author}</a>`;
+    // the author comes from the store's api, so its name is set as text and only http(s) urls are linked
+    const buildAuthorElement = (license) => {
+        const link = document.createElement('a');
+        link.textContent = `${license.author}`;
+        link.target = '_blank';
+        link.rel = 'noopener noreferrer';
+
+        try {
+            const url = license.authorUrl && new URL(license.authorUrl, location.href);
+            if (url && (url.protocol === 'https:' || url.protocol === 'http:')) {
+                link.href = url.href;
+            }
+        } catch {
+            // not a url, so the name is shown without a link
+        }
+
+        const element = new Element({
+            class: 'item-author-label'
+        });
+        element.dom.append('Author: ', link);
+        return element;
     };
 
     const displayLicense = (containerTabContent) => {
@@ -131,19 +173,13 @@ editor.once('load', () => {
             containerTabContent.append(elementLicense);
 
             if (storeItem.license.author) {
-                const elementAuthor = new Element({
-                    class: 'item-author-label'
-                });
-                const authorHtml = buildAuthorHtml(storeItem.license);
-                elementAuthor.dom.innerHTML = authorHtml;
-                containerTabContent.append(elementAuthor);
+                containerTabContent.append(buildAuthorElement(storeItem.license));
             }
         }
     };
 
     // UI
     const displayDescription = (containerTabContent) => {
-
         const elementDescription = new Element({
             class: 'item-description'
         });
@@ -152,7 +188,6 @@ editor.once('load', () => {
     };
 
     const displayContent = (containerTabContent) => {
-
         if (!storeItem.assets || storeItem.assets.length === 0) {
             return;
         }
@@ -196,7 +231,6 @@ editor.once('load', () => {
     };
 
     const displayTags = (containerTabContent) => {
-
         if (!storeItem.tags || storeItem.tags.length === 0) {
             return;
         }
@@ -217,8 +251,7 @@ editor.once('load', () => {
         }
     };
 
-    const refreshDataUI = (root) => {
-
+    const refreshDataUI = () => {
         // cleanup
         itemData.clear();
 
@@ -265,7 +298,6 @@ editor.once('load', () => {
             text: 'Content'
         });
         labelContent.on('click', () => {
-
             // display content
             labelDescription.class.toggle('clicked', false);
             labelContent.class.toggle('clicked', true);
@@ -284,7 +316,6 @@ editor.once('load', () => {
             text: 'Tags'
         });
         labelTags.on('click', () => {
-
             // display content
             labelDescription.class.toggle('clicked', false);
             labelContent.class.toggle('clicked', false);
@@ -318,7 +349,13 @@ editor.once('load', () => {
     };
 
     const displayError = () => {
-        editor.call('picker:messageBox', 'Clone error', 'Cloning item failed. Please check the console logs and report the issue.', 'Close', null);
+        editor.call(
+            'picker:messageBox',
+            'Clone error',
+            'Cloning item failed. Please check the console logs and report the issue.',
+            'Close',
+            null
+        );
     };
 
     let progressBar = null;
@@ -343,9 +380,7 @@ editor.once('load', () => {
         }
     };
 
-
     const cloneItem = async () => {
-
         toggleProgress(true);
         importButton.enabled = false;
         returnButton.enabled = false;
@@ -363,8 +398,7 @@ editor.once('load', () => {
                 displayError();
             }
 
-            importButton.enabled = editor.call('permissions:write');
-
+            importButton.enabled = editor.call('permissions:write') && importable;
         } finally {
             toggleProgress(false);
             returnButton.enabled = true;
@@ -385,10 +419,8 @@ editor.once('load', () => {
 
     // helper method to refresh storeitem-specific UI components depending on current view
     const refreshUI = async () => {
-
         if (storeItem) {
-
-            importButton.enabled = editor.call('permissions:write');
+            importButton.enabled = editor.call('permissions:write') && importable;
 
             if (viewerButton) {
                 viewerButton.hidden = storeItem.viewerUrl === undefined;
@@ -430,10 +462,10 @@ editor.once('load', () => {
     const root = editor.call('layout.root');
 
     const createPanel = () => {
-
         // main panel
         const panel = new Container({
-            class: 'storeitem-root-panel'
+            class: 'storeitem-root-panel',
+            hidden: true
         });
 
         root.append(panel);
@@ -481,12 +513,15 @@ editor.once('load', () => {
             text: 'IMPORT'
         });
         topPanel.append(importButton);
+        if (!importable) {
+            TooltipHandle.attach({ target: importButton.dom, ...UNSUPPORTED_TIP, align: 'bottom' });
+        }
 
         importButton.on('click', () => {
-
             // show popup if we think there already exists in the scene
             if (itemClonedAlready(storeItem.name)) {
-                editor.call('picker:confirm',
+                editor.call(
+                    'picker:confirm',
                     'It appears your assets panel already contains this item. Continuing may result in duplicates. Do you want to continue?',
                     () => {
                         cloneItem();
@@ -494,7 +529,8 @@ editor.once('load', () => {
                     {
                         yesText: 'Yes',
                         noText: 'Cancel'
-                    });
+                    }
+                );
             } else {
                 cloneItem();
             }
@@ -524,7 +560,7 @@ editor.once('load', () => {
         bottomPanel.append(containerPreview);
 
         storeItemThumb = new Image();
-        containerPreview.dom.loading = 'lazy';  // lazy loading of images
+        containerPreview.dom.loading = 'lazy'; // lazy loading of images
 
         // storeitem data
         itemData = new Container({
@@ -533,8 +569,8 @@ editor.once('load', () => {
         bottomPanel.append(itemData);
 
         // ESC key should close popup
-        const onKeyDown = function (e) {
-            if (e.target && /input|textarea/i.test(e.target.tagName)) {
+        const onKeyDown = function (e: KeyboardEvent) {
+            if (e.target instanceof HTMLElement && /input|textarea/i.test(e.target.tagName)) {
                 return;
             }
 
@@ -564,7 +600,7 @@ editor.once('load', () => {
         return panel;
     };
 
-    const loadStoreItem = async function (item) {
+    const loadStoreItem = async function (item: { load: (item: unknown) => Promise<unknown> }) {
         storeItem = await item.load(item);
     };
 
@@ -578,12 +614,12 @@ editor.once('load', () => {
 
     // open popup
     editor.method('picker:storeitem:open', async (storePanel, option, item) => {
-
         toggleProgress(false);
 
         if (!storeItemPanel) {
             storeItemPanel = createPanel();
             storePanel.append(storeItemPanel);
+            storeItemPanel.hidden = false;
             licenses = await editor.call('picker:store:licenses');
         } else {
             storeItemPanel.hidden = false;

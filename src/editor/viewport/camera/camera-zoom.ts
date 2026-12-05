@@ -1,4 +1,9 @@
-editor.once('viewport:load', (app) => {
+import { BoundingBox, PROJECTION_PERSPECTIVE, Vec2, Vec3 } from 'playcanvas';
+import type { Application } from 'playcanvas';
+
+import type { ViewportTap } from '../viewport-tap';
+
+editor.once('viewport:load', (app: Application) => {
     // Moving towards mouse point in world using mouse wheel
     // Speed is relative to distance of point in world
 
@@ -9,7 +14,7 @@ editor.once('viewport:load', (app) => {
 
     let zoomSpeed = settings.get('editor.zoomSensitivity') / 100;
     let zoomSpeedFast = zoomSpeed * 5;
-    settings.on('editor.zoomSensitivity:set', (sensitivity) => {
+    settings.on('editor.zoomSensitivity:set', (sensitivity: number) => {
         zoomSpeed = sensitivity / 100;
         zoomSpeedFast = zoomSpeed * 5;
     });
@@ -20,29 +25,29 @@ editor.once('viewport:load', (app) => {
     let altKey = false;
     let hovering = false;
     let firstUpdate = 3;
-    const mouseCoords = new pc.Vec2();
-    const vecA = new pc.Vec3();
-    const vecB = new pc.Vec3();
+    const mouseCoords = new Vec2();
+    const vecA = new Vec3();
+    const vecB = new Vec3();
     let distance = 1;
 
     let selectorLastType = null;
-    const aabbSelection = new pc.BoundingBox();
+    const aabbSelection = new BoundingBox();
     let aabbSelectionLast = 0;
-    const aabbRoot = new pc.BoundingBox();
+    const aabbRoot = new BoundingBox();
     let aabbRootLast = 0;
 
-    editor.on('viewport:hover', (state) => {
+    editor.on('viewport:hover', (state: boolean) => {
         hovering = state;
     });
 
-    editor.on('selector:change', (type) => {
+    editor.on('selector:change', (type: string) => {
         if (selectorLastType !== type || type === 'entity') {
             selectorLastType = type;
             aabbSelectionLast = 0;
         }
     });
 
-    editor.on('viewport:update', (dt) => {
+    editor.on('viewport:update', (dt: number) => {
         if (zoomTarget !== zoom) {
             let diff = zoom;
             zoom += (zoomTarget - zoom) * Math.min(1.0, zoomEasing * ((firstUpdate === 1 ? 1 / 60 : dt) / (1 / 60)));
@@ -62,7 +67,7 @@ editor.once('viewport:load', (app) => {
                     dist -= diff * Math.max(1, Math.min(zoomMax, dist));
                     editor.call('camera:orbit:distance', dist);
                 } else {
-                    if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+                    if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
                         const mouseWPos = camera.camera.screenToWorld(mouseCoords.x, mouseCoords.y, 1);
                         const rayDirection = vecB.copy(mouseWPos).sub(camera.getPosition()).normalize();
 
@@ -76,7 +81,7 @@ editor.once('viewport:load', (app) => {
 
                             // cache and recalculate aabb only periodically
                             if (selectorLastType === 'entity') {
-                                if ((Date.now() - aabbSelectionLast > 1000)) {
+                                if (Date.now() - aabbSelectionLast > 1000) {
                                     aabbSelectionLast = Date.now();
                                     aabb = editor.call('selection:aabb');
                                     if (aabb) {
@@ -88,12 +93,15 @@ editor.once('viewport:load', (app) => {
                             }
 
                             if (aabb) {
-                                distance = Math.max(1, Math.min(zoomMax, aabb.center.clone().sub(camera.getPosition()).length()));
+                                distance = Math.max(
+                                    1,
+                                    Math.min(zoomMax, aabb.center.clone().sub(camera.getPosition()).length())
+                                );
                             } else {
                                 // nothing selected, then size of aabb of scene or distance to center of aabb
                                 const root = editor.call('entities:root');
                                 if (root) {
-                                    if ((Date.now() - aabbRootLast) > 1000) {
+                                    if (Date.now() - aabbRootLast > 1000) {
                                         aabbRootLast = Date.now();
                                         aabbRoot.copy(editor.call('entities:aabb', root));
                                     }
@@ -102,7 +110,10 @@ editor.once('viewport:load', (app) => {
                                 aabb = aabbRoot;
 
                                 if (root) {
-                                    distance = Math.max(aabb.halfExtents.length(), aabb.center.clone().sub(camera.getPosition()).length());
+                                    distance = Math.max(
+                                        aabb.halfExtents.length(),
+                                        aabb.center.clone().sub(camera.getPosition()).length()
+                                    );
                                     distance = Math.max(1, Math.min(zoomMax, distance));
                                 }
                             }
@@ -111,7 +122,7 @@ editor.once('viewport:load', (app) => {
                         diff *= distance;
 
                         if (diff) {
-                            vecA.copy(rayDirection).scale(diff);
+                            vecA.copy(rayDirection).mulScalar(diff);
                             camera.setPosition(camera.getPosition().add(vecA));
                         }
                     } else {
@@ -143,14 +154,14 @@ editor.once('viewport:load', (app) => {
         }
     });
 
-    const onMouseWheel = function (evt) {
+    const onMouseWheel = function (evt: WheelEvent): void {
         if (!hovering) {
             return;
         }
 
         altKey = evt.altKey;
 
-        const delta = (evt.deltaY > 0) ? -2 : (evt.deltaY < 0) ? 2 : 0;
+        const delta = evt.deltaY > 0 ? -2 : evt.deltaY < 0 ? 2 : 0;
 
         if (delta !== 0) {
             editor.call('camera:focus:stop');
@@ -161,7 +172,7 @@ editor.once('viewport:load', (app) => {
 
             // Detect whether user is using trackpad
             if (evt.ctrlKey) {
-                evt.preventDefault();  // Prevent pinch to zoom browser functionality
+                evt.preventDefault(); // Prevent pinch to zoom browser functionality
             }
 
             const speed = delta * (altKey ? zoomSpeedFast : zoomSpeed);
@@ -171,14 +182,14 @@ editor.once('viewport:load', (app) => {
         }
     };
 
-    const onFocus = function (point, dist) {
+    const onFocus = function (_point: Vec3, dist: number): void {
         distance = Math.max(1, Math.min(zoomMax, dist));
     };
 
     editor.on('camera:focus', onFocus);
     editor.on('camera:focus:end', onFocus);
 
-    editor.on('viewport:mouse:move', (tap) => {
+    editor.on('viewport:mouse:move', (tap: ViewportTap) => {
         mouseCoords.x = tap.x;
         mouseCoords.y = tap.y;
     });

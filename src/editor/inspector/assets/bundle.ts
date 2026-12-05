@@ -1,8 +1,9 @@
+import type { Observer } from '@playcanvas/observer';
 import { Panel, BindingTwoWay } from '@playcanvas/pcui';
 
-import { AssetList } from '../../../common/pcui/element/element-asset-list.ts';
+import { AssetList } from '@/common/pcui/element/element-asset-list';
 
-const DOM = parent => [
+const DOM = (parent) => [
     {
         assetList: new AssetList({
             assets: parent._args.assets,
@@ -14,7 +15,11 @@ const DOM = parent => [
 ];
 
 class BundleAssetInspector extends Panel {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _assetList: AssetList;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.headerText = 'ASSETS';
 
@@ -24,7 +29,7 @@ class BundleAssetInspector extends Panel {
         this.buildDom(DOM(this));
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._assetList.link(assets, 'data.assets');
     }

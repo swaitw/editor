@@ -1,13 +1,9 @@
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'projectSettings',
         label: 'Keyboard',
@@ -43,7 +39,7 @@ const ATTRIBUTES = [
 ];
 
 class InputSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'INPUT';
         args.attributes = ATTRIBUTES;

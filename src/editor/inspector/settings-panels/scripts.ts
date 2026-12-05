@@ -1,6 +1,8 @@
+import type { EventHandle } from '@playcanvas/observer';
 import { Container, Panel, Label } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
 const CLASS_ROOT = 'scripts-settings-panel';
 const CLASS_SCRIPTS_LIST = `${CLASS_ROOT}-scripts-list`;
@@ -8,15 +10,25 @@ const CLASS_SCRIPTS_LIST_CONTAINER = `${CLASS_SCRIPTS_LIST}-container`;
 const CLASS_SCRIPTS_LIST_ITEM = `${CLASS_SCRIPTS_LIST}-item`;
 
 class ScriptsSettingsPanel extends BaseSettingsPanel {
-    _insertPromise = null;
+    _insertPromise: Promise<void> | null = null;
 
-    constructor(args) {
+    _scriptList: Panel[] = [];
+
+    _scriptEvents: EventHandle[] = [];
+
+    _scriptListContainer: Container;
+
+    _assetEvents: EventHandle[] = [];
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'SCRIPTS LOADING ORDER';
         args._tooltipReference = 'settings:scripts';
 
         super(args);
         this._args = args;
+
+        this.class.add('scripts-order');
 
         this._scriptList = [];
         this._scriptEvents = [];
@@ -40,21 +52,23 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
         this._onScriptsSet(this._projectSettings.get('scripts'));
     }
 
-    _getAsset(id) {
+    _getAsset(id: number) {
         const assets = this._args.assets;
         const asset = assets.get(id);
         return new Promise((resolve) => {
             if (!asset) {
-                this._assetEvents.push(editor.once(`assets:add[${id}]`, (asset) => {
-                    resolve(asset);
-                }));
+                this._assetEvents.push(
+                    editor.once(`assets:add[${id}]`, (asset) => {
+                        resolve(asset);
+                    })
+                );
             } else {
                 resolve(asset);
             }
         });
     }
 
-    async _insertScript(assetId, index) {
+    async _insertScript(assetId: number, index: number) {
         const asset = await this._getAsset(assetId);
         if (!asset) {
             return;
@@ -69,9 +83,11 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
             editor.call('selector:set', 'asset', [asset]);
         });
 
-        this._assetEvents.push(asset.on('name:set', (name) => {
-            panel.headerText = name;
-        }));
+        this._assetEvents.push(
+            asset.on('name:set', (name) => {
+                panel.headerText = name;
+            })
+        );
 
         panel._fieldOrder = new Label();
         panel._fieldOrder.text = `#${index + 1}`;
@@ -80,10 +96,9 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
         this._scriptList.splice(index, 0, panel);
         const before = this._scriptListContainer.dom.childNodes[index];
         this._scriptListContainer.appendBefore(panel, before && before.ui);
-
     }
 
-    _onScriptInsert(assetId, index) {
+    _onScriptInsert(assetId: number, index: number) {
         if (!this._insertPromise) {
             this._insertPromise = this._insertScript(assetId, index);
             return;
@@ -92,7 +107,7 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
         this._insertPromise = this._insertPromise.then(() => this._insertScript(assetId, index));
     }
 
-    _onScriptRemove(assetId, index) {
+    _onScriptRemove(assetId: number, index: number) {
         const panel = this._scriptList[index];
         if (panel) {
             this._scriptList.splice(index, 1);
@@ -104,7 +119,7 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
         }
     }
 
-    _onScriptMove(assetId, newIndex, oldIndex) {
+    _onScriptMove(assetId: number, newIndex: number, oldIndex: number) {
         const panel = this._scriptList[oldIndex];
         if (panel) {
             this._scriptList.splice(oldIndex, 1);
@@ -119,11 +134,11 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
         }
     }
 
-    _onScriptsSet(list) {
+    _onScriptsSet(list: number[]) {
         this._scriptList.length = 0;
         this._scriptListContainer.clear();
 
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents.length = 0;
 
         list.forEach((script, i) => {
@@ -136,11 +151,11 @@ class ScriptsSettingsPanel extends BaseSettingsPanel {
             return;
         }
 
-        this._scriptEvents.forEach(evt => evt.unbind());
+        this._scriptEvents.forEach((evt) => evt.unbind());
         this._scriptEvents.length = 0;
         this._scriptList.length = 0;
 
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents.length = 0;
 
         super.destroy();

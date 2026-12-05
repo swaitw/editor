@@ -1,6 +1,9 @@
 import { Container, Button, TextInput, Label } from '@playcanvas/pcui';
 
-import { tooltip, tooltipSimpleItem } from '../../common/tooltips.ts';
+import { createLog } from '@/common/sentry';
+import { tooltip, tooltipSimpleItem } from '@/common/tooltips';
+
+const log = createLog('<PATH>');
 
 editor.once('load', () => {
     const parent = editor.call('layout.center');
@@ -16,7 +19,7 @@ editor.once('load', () => {
     filterPanel.style.height = '0px';
     parent.append(filterPanel);
 
-    const createFilter = function (text, storageKey) {
+    const createFilter = function (text: string, storageKey: string) {
         const filterButton = new Button({
             class: 'option',
             text: text,
@@ -107,7 +110,7 @@ editor.once('load', () => {
     searchField.dom.appendChild(error.dom);
 
     const btnFindInFiles = new Button({
-        'text': 'Find',
+        text: 'Find',
         tabIndex: -1
     });
     panel.append(btnFindInFiles);
@@ -181,7 +184,7 @@ editor.once('load', () => {
 
     let onTransitionEnd;
 
-    panel.dom.addEventListener('transitionend', (e) => {
+    panel.dom.addEventListener('transitionend', (_e: TransitionEvent) => {
         if (onTransitionEnd) {
             onTransitionEnd();
             onTransitionEnd = null;
@@ -190,7 +193,7 @@ editor.once('load', () => {
 
     let onFilterPanelTransitionEnd;
 
-    filterPanel.dom.addEventListener('transitionend', (e) => {
+    filterPanel.dom.addEventListener('transitionend', (_e: TransitionEvent) => {
         if (onFilterPanelTransitionEnd) {
             onFilterPanelTransitionEnd();
             onFilterPanelTransitionEnd = null;
@@ -199,7 +202,9 @@ editor.once('load', () => {
 
     // Updates our regular expression.
     // Optionally pass override options for the regexp
-    const updateQuery = function (overrides = {}) {
+    const updateQuery = function (
+        overrides: { isRegex?: boolean; matchWholeWords?: boolean; caseSensitive?: boolean } = {}
+    ) {
         queryDirty = true;
 
         let pattern = searchField.value;
@@ -223,8 +228,7 @@ editor.once('load', () => {
         try {
             regexp = new RegExp(
                 pattern,
-                (overrides.caseSensitive !== undefined ? overrides.caseSensitive : caseSensitive) ?
-                    'g' : 'gi'
+                (overrides.caseSensitive !== undefined ? overrides.caseSensitive : caseSensitive) ? 'g' : 'gi'
             );
             error.hidden = true;
         } catch (e) {
@@ -235,7 +239,14 @@ editor.once('load', () => {
         }
     };
 
-    const updateFilterRegex = function (filter) {
+    const updateFilterRegex = function (filter: {
+        pattern: string;
+        textField: { value: string };
+        regexp: RegExp | null;
+        doFilter: boolean;
+        filterButton: { class: { remove: (s: string) => void; add: (s: string) => void } };
+        storageKey: string;
+    }) {
         queryDirty = true;
 
         filter.pattern = filter.textField.value.trim();
@@ -251,9 +262,13 @@ editor.once('load', () => {
         try {
             const regs = `^(.*${
                 // replace `*` -> `.*` (so users can use only `*` as wildcard), and escape all other regex characters
-                filter.pattern.replace(/[|\\{}()[\]^$+?.]/g, '\\$&').replace(/\*+/g, '.*')
-                // use commas as OR separator, trim blank spaces around them, and sets trailing forward-slash with wildcard
-                .split(',').map(s => s.trim().replace(/\/$/g, '/.*')).join('|.*')
+                filter.pattern
+                    .replace(/[|\\{}()[\]^$+?.]/g, '\\$&')
+                    .replace(/\*+/g, '.*')
+                    // use commas as OR separator, trim blank spaces around them, and sets trailing forward-slash with wildcard
+                    .split(',')
+                    .map((s) => s.trim().replace(/\/$/g, '/.*'))
+                    .join('|.*')
             })$`;
             filter.regexp = new RegExp(regs);
             editor.call('localStorage:set', filter.storageKey, filter.pattern);
@@ -267,14 +282,14 @@ editor.once('load', () => {
         }
     };
 
-    function onKeyDown(evt) {
+    function onKeyDown(evt: KeyboardEvent) {
         // close picker on esc
         if (evt.keyCode === 27) {
             editor.call('picker:search:close');
         }
     }
 
-    function onInputKeyDown(evt) {
+    function onInputKeyDown(evt: KeyboardEvent) {
         // select input text on ctrl + shift + f
         if (evt.ctrlKey || evt.metaKey) {
             if (evt.shiftKey && evt.keyCode === 70) {
@@ -303,7 +318,7 @@ editor.once('load', () => {
         };
     };
 
-    const openPicker = function (defaultSearchValue) {
+    const openPicker = function (defaultSearchValue?: string) {
         if (!open) {
             open = true;
             panel.hidden = false;
@@ -327,14 +342,16 @@ editor.once('load', () => {
         window.addEventListener('keydown', onKeyDown);
     };
 
-    editor.method('picker:search:open', (instantToggleMode) => {
+    editor.method('picker:search:open', (_instantToggleMode?: boolean) => {
         onTransitionEnd = null;
 
         // if there's a code selection, use that as search value
         // this needs to be done *before* we open/switch to 'find in files' tab
         let customSearchValue = null;
-        if (!monacoEditor.getSelection().isEmpty()) {
-            customSearchValue = monacoEditor.getModel().getValueInRange(monacoEditor.getSelection());
+        const model = monacoEditor.getModel();
+        const selection = monacoEditor.getSelection();
+        if (model && selection && !selection.isEmpty()) {
+            customSearchValue = model.getValueInRange(selection);
         }
 
         editor.emit('editor:search:openTab');
@@ -371,7 +388,7 @@ editor.once('load', () => {
     editor.call('hotkey:register', 'search-close', {
         key: 'Escape',
         stopPropagation: true,
-        callback: function (e) {
+        callback: function (_e: KeyboardEvent) {
             if (open) {
                 editor.call('picker:search:close');
                 return true;
@@ -409,7 +426,7 @@ editor.once('load', () => {
         }
     };
 
-    const search = function (reverse) {
+    const search = function (reverse?: boolean) {
         cancelDelayedSearch();
 
         if (queryDirty) {
@@ -427,7 +444,7 @@ editor.once('load', () => {
     };
 
     // execute search
-    searchField.on('change', (value) => {
+    searchField.on('change', (value: string) => {
         if (suspendChangeEvt) {
             return;
         }
@@ -439,7 +456,7 @@ editor.once('load', () => {
         }
     });
 
-    includeFilter.textField.on('change', (value) => {
+    includeFilter.textField.on('change', (value: string) => {
         if (suspendChangeEvt) {
             return;
         }
@@ -450,7 +467,7 @@ editor.once('load', () => {
             cancelDelayedSearch();
         }
     });
-    excludeFilter.textField.on('change', (value) => {
+    excludeFilter.textField.on('change', (value: string) => {
         if (suspendChangeEvt) {
             return;
         }

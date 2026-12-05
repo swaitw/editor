@@ -1,17 +1,14 @@
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
 /**
  * Add a section titled 'SHOW SETTINGS HISTORY'
  * to the settings menu on the right, with a button shown
  * when expanded.
- *
- * @type {Attribute[]}
  */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         label: '',
         type: 'button',
@@ -24,7 +21,7 @@ const ATTRIBUTES = [
 ];
 
 class ProjectHistorySettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'PROJECT SETTINGS HISTORY';
         args.attributes = ATTRIBUTES;

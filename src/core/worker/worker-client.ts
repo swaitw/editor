@@ -1,60 +1,57 @@
+import { captureException } from '@/common/sentry';
+import { SOURCE_MAP_URL } from '@/core/constants';
+
 class WorkerClient {
-    /**
-     * @type {(ArrayBuffer | MessagePort | ImageBitmap)[]}
-     */
-    _transfer = [];
+    _transfer: (ArrayBuffer | MessagePort | ImageBitmap)[] = [];
+
+    _callbacks = new Map<string, ((...args: any[]) => void)[]>();
+
+    url: string;
+
+    worker: Worker | null;
 
     /**
-     * @type {Map<string, Function[]>}
+     * @param url - The URL of the worker.
      */
-    _callbacks = new Map();
-
-    /**
-     * @type {string}
-     */
-    url;
-
-    /**
-     * @type {Worker | null}
-     */
-    worker;
-
-    /**
-     * @param {string} url - The URL of the worker.
-     */
-    constructor(url) {
+    constructor(url: string) {
         this.url = url;
     }
 
     /**
-     * @param {string} type - The type of the message.
-     * @param {...any} args - The arguments of the message.
-     * @private
+     * @param type - The type of the message.
+     * @param args - The arguments of the message.
      */
-    _fireCallback(type, ...args) {
+    private _fireCallback(type: string, ...args: any[]) {
         if (!this._callbacks.has(type)) {
             return;
         }
         const callbacks = this._callbacks.get(type).slice();
         for (let i = 0; i < callbacks.length; i++) {
-            callbacks[i](...args);
+            const callback = callbacks[i];
+            callback(...args);
         }
     }
 
     /**
-     * @param {MessageEvent} event - The message event.
-     * @private
+     * @param event - The message event.
      */
-    _onMessage(event) {
+    private _onMessage(event: MessageEvent) {
         const { type, data } = event.data;
         this._fireCallback(type, ...data);
     }
 
     /**
-     * @param {ErrorEvent} event - The error event.
-     * @private
+     * @param event - The error event.
      */
-    _onError(event) {
+    private _onError(event: ErrorEvent) {
+        // uncaught worker exceptions surface only here and the worker stack does not cross realms,
+        // so report them with the worker name and the throw location before notifying listeners
+        const name = this.url.split('/').pop()?.replace(/\.js$/, '') || this.url;
+        const err = event.error instanceof Error ? event.error : new Error(event.message || `${name} worker error`);
+        console.error(err);
+        captureException(err, `worker/${name}`, {
+            worker: { filename: event.filename, lineno: event.lineno, colno: event.colno }
+        });
         this._fireCallback('error', event.message);
     }
 
@@ -66,8 +63,14 @@ class WorkerClient {
             this.worker = new Worker(this.url);
         } else {
             const res = await fetch(this.url);
-            const blob = await res.blob();
-            const url = URL.createObjectURL(blob);
+            const base = new URL(this.url, location.href);
+
+            // a relative source map would resolve against the blob url, so anchor it to the worker url
+            const src = (await res.text()).replace(
+                SOURCE_MAP_URL,
+                (_, map) => `//# sourceMappingURL=${new URL(map, base).href}`
+            );
+            const url = URL.createObjectURL(new Blob([src], { type: 'text/javascript' }));
             this.worker = new Worker(url);
             URL.revokeObjectURL(url);
         }
@@ -86,10 +89,10 @@ class WorkerClient {
     /**
      * Send a message to the worker.
      *
-     * @param {string} type - The type of the message.
-     * @param {...any} args - The arguments of the message.
+     * @param type - The type of the message.
+     * @param args - The arguments of the message.
      */
-    send(type, ...args) {
+    send(type: string, ...args: any[]) {
         if (!this.worker) {
             return;
         }
@@ -100,10 +103,10 @@ class WorkerClient {
     /**
      * Add transferable objects to the worker.
      *
-     * @param {(ArrayBuffer | MessagePort | ImageBitmap)[]} transfer - The transferable objects.
-     * @returns {WorkerClient} - The instance of the worker client.
+     * @param transfer - The transferable objects.
+     * @returns The instance of the worker client.
      */
-    with(transfer) {
+    with(transfer: (ArrayBuffer | MessagePort | ImageBitmap)[]): WorkerClient {
         if (!this.worker) {
             return this;
         }
@@ -114,10 +117,10 @@ class WorkerClient {
     /**
      * Add a callback to the worker.
      *
-     * @param {string} type - The type of the message.
-     * @param {Function} callback - The callback function.
+     * @param type - The type of the message.
+     * @param callback - The callback function.
      */
-    on(type, callback) {
+    on(type: string, callback: (...args: any[]) => void) {
         if (!this._callbacks.has(type)) {
             this._callbacks.set(type, []);
         }
@@ -127,11 +130,11 @@ class WorkerClient {
     /**
      * Add a callback to the worker that will only be called once.
      *
-     * @param {string} type - The type of the message.
-     * @param {Function} callback - The callback function.
+     * @param type - The type of the message.
+     * @param callback - The callback function.
      */
-    once(type, callback) {
-        const onceCallback = (...args) => {
+    once(type: string, callback: (...args: any[]) => void) {
+        const onceCallback = (...args: unknown[]) => {
             this.off(type, onceCallback);
             callback(...args);
         };
@@ -141,10 +144,10 @@ class WorkerClient {
     /**
      * Remove a callback from the worker.
      *
-     * @param {string} type - The type of the message.
-     * @param {Function} callback - The callback function.
+     * @param type - The type of the message.
+     * @param callback - The callback function.
      */
-    off(type, callback) {
+    off(type: string, callback: (...args: any[]) => void) {
         if (!this._callbacks.has(type)) {
             return;
         }

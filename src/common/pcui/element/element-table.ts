@@ -1,12 +1,9 @@
+import type { Observer } from '@playcanvas/observer';
+import type { ContainerArgs } from '@playcanvas/pcui';
 import { Element, Container, Label } from '@playcanvas/pcui';
 
-import { TableCell } from './element-table-cell.ts';
-import { TableRow } from './element-table-row.ts';
-
-/**
- * @import { Observer } from '@playcanvas/observer';
- * @import { ContainerArgs } from '@playcanvas/pcui';
- */
+import { TableCell } from './element-table-cell';
+import { TableRow } from './element-table-row';
 
 const CLASS_TABLE = 'pcui-table';
 
@@ -24,45 +21,101 @@ const CSS_PROPERTY_HEIGHT_BEFORE = '--resizing-before';
 const CSS_PROPERTY_HEIGHT_AFTER = '--resizing-after';
 
 /**
- * @typedef TableArgs
- * @param {Function} [createRowFn] - A function like (observer) => TableRow that creates a TableRow
- * from an observer.
- * @param {Function} [getRowFn] - A function like (observer) => TableRow that returns an existing
- * row from an observer. Used for faster sorting.
- * @param {Function} [filterFn] - A function like (TableRow) => boolean that hides the row if it
- * returns false.
+ * Column definition for the Table.
  */
+type TableColumn = {
+    /** The title displayed on the column */
+    title: string;
+    /** CSS width of the initial column width */
+    width?: number;
+    /** The minimum width of the column */
+    minWidth?: number;
+    /** The observer field with which to sort the table when the column is clicked */
+    sortKey?: string;
+    /** Overrides the sortKey method to sort the observers using this function instead */
+    sortFn?: (a: Observer, b: Observer, ascending: boolean) => number;
+};
+
+/**
+ * The arguments for the {@link Table} constructor.
+ */
+type TableArgs = {
+    /** A function like (observer) => TableRow that creates a TableRow from an observer. */
+    createRowFn?: (observer: Observer) => TableRow;
+    /** A function like (observer) => TableRow that returns an existing row from an observer. Used for faster sorting. */
+    getRowFn?: (observer: Observer) => TableRow;
+    /** A function like (TableRow) => boolean that hides the row if it returns false. */
+    filterFn?: (row: TableRow) => boolean;
+    /** The columns of the table */
+    columns?: TableColumn[];
+    /** The default column index to sort by */
+    defaultSortColumn?: number;
+} & ContainerArgs;
 
 /**
  * Represents a table view with optional resizable and sortable columns.
- *
- * @property {object[]} columns The columns of the table. Each column has the following format:
- * - title: String - the title displayed on the column,
- * - width: CSS width of the initial column width,
- * - minWidth: Number - the minimum width of the column,
- * - sortKey: The observer field with which to sort the table when the column table is clicked.
- * Also serves as an identifier for the column.
- * - sortFn: Overrides the sortKey method to sort the observers using this function instead.
- * @property {Container} table The internal <table> container
- * @property {Container} head The internal <thead> container
- * @property {Container} body The internal <tbody> container
- * @property {TableRow[]} selected Gets the selected rows
- * @property {string} sortKey Gets the current sort key
- * @property {Function} sortFn Gets the current sort function
- * @property {boolean} isAscending Gets whether the current sort order is ascending (or descending)
- * @property {boolean} allowRowFocus Gets / sets whether table rows will be focused on selection.
- * Defaults to true.
  */
 class Table extends Container {
-    /**
-     * Creates a new Table.
-     *
-     * @param {TableArgs & ContainerArgs} [args] - The arguments.
-     */
-    constructor(args) {
-        args = Object.assign({}, args);
+    private _containerTable: Container;
 
-        super(args);
+    private _containerHead: Container;
+
+    private _containerBody: Container;
+
+    private _createRowFn?: (observer: Observer) => TableRow;
+
+    private _getRowFn?: (observer: Observer) => TableRow;
+
+    private _filterFn?: (row: TableRow) => boolean;
+
+    private _filterCanceled: boolean;
+
+    private _filterAnimationFrame: number | null;
+
+    private _sort: {
+        ascending: boolean;
+        key: string | null;
+        fn: ((a: Observer, b: Observer, ascending: boolean) => number) | null;
+    };
+
+    private _draggedColumn: number | null;
+
+    private _resizingVisibleRows: HTMLElement[];
+
+    private _didFreezeColumnWidth: boolean;
+
+    private _selectedRows: TableRow[];
+
+    private _lastRowFocused: TableRow | null;
+
+    private _activeRow: TableRow | null;
+
+    private _columns: TableColumn[];
+
+    private _observers: Observer[] | null;
+
+    private _onRowSelectHandler: (row: TableRow) => void;
+
+    private _onRowDeselectHandler: (row: TableRow) => void;
+
+    private _onRowFocusHandler: (row: TableRow) => void;
+
+    private _onRowBlurHandler: (row: TableRow) => void;
+
+    private _onRowKeyDownHandler: (evt: KeyboardEvent) => void;
+
+    private _domEvtWheel: (evt: WheelEvent) => void;
+
+    private _onDblClickHandler: (evt: MouseEvent) => void;
+
+    private _onFocusInHandler: (evt: FocusEvent) => void;
+
+    private _prevScrollTop: number;
+
+    constructor(args: TableArgs = {}) {
+        const containerArgs: TableArgs = { ...args };
+
+        super(containerArgs);
 
         this.class.add(CLASS_TABLE);
 
@@ -100,7 +153,7 @@ class Table extends Container {
 
         this._selectedRows = [];
         this._lastRowFocused = null;
-        this.allowRowFocus = (args.allowRowFocus !== undefined ? args.allowRowFocus : true);
+        this._activeRow = null;
 
         this._columns = [];
 
@@ -120,11 +173,18 @@ class Table extends Container {
         this._onRowKeyDownHandler = this._onRowKeyDown.bind(this);
 
         this._domEvtWheel = this._onWheelWhileResizing.bind(this);
+
+        this._onDblClickHandler = this._onDblClick.bind(this);
+        this._containerBody.dom.addEventListener('dblclick', this._onDblClickHandler);
+
+        this._onFocusInHandler = this._onFocusIn.bind(this);
+        this._containerBody.dom.addEventListener('focusin', this._onFocusInHandler);
     }
 
     // Recreates the table rows
     _refreshLayout() {
         this.deselect();
+        this._activeRow = null;
 
         this._containerHead.clear();
         this._containerBody.clear();
@@ -135,7 +195,7 @@ class Table extends Container {
                 header: true
             });
 
-            this._columns.forEach((column, colIndex) => {
+            this._columns.forEach((column: TableColumn, colIndex: number) => {
                 const cell = new TableCell({
                     header: true
                 });
@@ -148,8 +208,10 @@ class Table extends Container {
                 }
 
                 // add sort class to header cell
-                if (column.sortKey && this._sort.key === column.sortKey ||
-                    column.sortFn && this._sort.fn === column.sortFn)  {
+                if (
+                    (column.sortKey && this._sort.key === column.sortKey) ||
+                    (column.sortFn && this._sort.fn === column.sortFn)
+                ) {
                     cell.class.add(CLASS_SORT_CELL);
                     if (!this._sort.ascending) {
                         cell.class.add(CLASS_SORT_CELL_DESCENDING);
@@ -178,16 +240,16 @@ class Table extends Container {
 
         this._sortObservers();
 
-        this._observers.forEach((observer) => {
+        this._observers.forEach((observer: Observer) => {
             const row = this._createRow(observer);
             this.body.append(row);
         });
     }
 
-    _createRow(observer) {
+    _createRow(observer: Observer) {
         const row = this._createRowFn(observer);
         row.table = this;
-        row.on('click', evt => this._onRowClick(evt, row));
+        row.on('click', (evt) => this._onRowClick(evt, row));
         row.on('select', this._onRowSelectHandler);
         row.on('deselect', this._onRowDeselectHandler);
         row.on('focus', this._onRowFocusHandler);
@@ -195,7 +257,7 @@ class Table extends Container {
 
         row.dom.addEventListener('keydown', this._onRowKeyDownHandler);
 
-        row.on('destroy', (dom) => {
+        row.on('destroy', (dom: HTMLElement) => {
             const idx = this._selectedRows.indexOf(row);
             if (idx !== -1) {
                 this._selectedRows.splice(idx, 1);
@@ -207,11 +269,15 @@ class Table extends Container {
             row.hidden = !this._filterFn(row);
         }
 
+        if (!this._activeRow && !row.hidden) {
+            this._setActiveRow(row);
+        }
+
         return row;
     }
 
-    _onRowClick(evt, row) {
-        if (evt.ctrlKey || evt.metaKey)  {
+    _onRowClick(evt: MouseEvent, row: any) {
+        if (evt.ctrlKey || evt.metaKey) {
             // toggle selection
             row.selected = !row.selected;
         } else if (evt.shiftKey) {
@@ -255,9 +321,10 @@ class Table extends Container {
             let othersSelected = false;
 
             // deselect others
-            this._containerBody.forEachChild((otherRow) => {
-                if (otherRow !== row && otherRow.selected) {
-                    otherRow.selected = false;
+            this._containerBody.forEachChild((otherRow: any) => {
+                const tableRow = otherRow as TableRow;
+                if (tableRow !== row && tableRow.selected) {
+                    tableRow.selected = false;
                     othersSelected = true;
                 }
             });
@@ -270,12 +337,12 @@ class Table extends Container {
         }
     }
 
-    _onRowSelect(row) {
+    _onRowSelect(row: any) {
         this._selectedRows.push(row);
         this.emit('select', row);
     }
 
-    _onRowDeselect(row) {
+    _onRowDeselect(row: any) {
         const idx = this._selectedRows.indexOf(row);
         if (idx !== -1) {
             this._selectedRows.splice(idx, 1);
@@ -284,27 +351,78 @@ class Table extends Container {
         this.emit('deselect', row);
     }
 
-    _onRowFocus(row) {
-        this._lastRowFocused = row;
+    _onFocusIn(evt: FocusEvent) {
+        let target = evt.target as HTMLElement;
+        while (target && target !== this._containerBody.dom) {
+            if ((target as any).ui instanceof TableRow && !(target as any).ui.header) {
+                this._setActiveRow((target as any).ui);
+                break;
+            }
+            target = target.parentElement;
+        }
     }
 
-    _onRowBlur(row) {
+    _setActiveRow(row: TableRow) {
+        if (this._activeRow === row || row.hidden || row.destroyed) {
+            return;
+        }
+        if (this._activeRow) {
+            this._activeRow.tabIndex = -1;
+        }
+        row.tabIndex = 0;
+        this._activeRow = row;
+    }
+
+    _validateActiveRow() {
+        if (this._activeRow && !this._activeRow.hidden) {
+            return;
+        }
+        if (this._activeRow) {
+            this._activeRow.tabIndex = -1;
+            this._activeRow = null;
+        }
+        const children = this._containerBody.dom.childNodes;
+        for (let i = 0; i < children.length; i++) {
+            const row = (children[i] as any).ui;
+            if (row instanceof TableRow && !row.header && !row.hidden) {
+                this._setActiveRow(row);
+                return;
+            }
+        }
+    }
+
+    _onRowFocus(row: TableRow) {
+        this._lastRowFocused = row;
+        this._setActiveRow(row);
+    }
+
+    _onRowBlur(row: any) {
         if (this._lastRowFocused === row) {
             this._lastRowFocused = null;
         }
     }
 
-    _onRowKeyDown(evt) {
+    _onRowKeyDown(evt: KeyboardEvent) {
         if (!this._selectedRows.length) {
             return;
         }
 
-        if (evt.target.tagName.toLowerCase() === 'input') {
+        if ((evt.target as HTMLElement).tagName?.toLowerCase() === 'input') {
+            return;
+        }
+
+        if (evt.key === 'Enter') {
+            evt.preventDefault();
+            evt.stopPropagation();
+            const row = this._lastRowFocused || this._selectedRows[this._selectedRows.length - 1];
+            if (row) {
+                this.emit('activate', row);
+            }
             return;
         }
 
         // handle up and down arrow keys
-        if ([38, 40].indexOf(evt.keyCode) === -1) {
+        if (evt.key !== 'ArrowUp' && evt.key !== 'ArrowDown') {
             return;
         }
 
@@ -313,26 +431,55 @@ class Table extends Container {
 
         const lastRow = this._lastRowFocused || this._selectedRows[this._selectedRows.length - 1];
 
-        const next = evt.keyCode === 40 ? lastRow.nextSibling : lastRow.previousSibling;
+        const next = evt.key === 'ArrowDown' ? lastRow.nextSibling : lastRow.previousSibling;
         if (!next) {
             return;
         }
 
         if (!evt.ctrlKey && !evt.metaKey && !evt.shiftKey) {
             // deselect others
-            this._containerBody.forEachChild((otherRow) => {
+            this._containerBody.forEachChild((otherRow: any) => {
                 if (otherRow !== next) {
-                    otherRow.selected = false;
+                    (otherRow as TableRow).selected = false;
                 }
             });
         }
 
         next.selected = true;
+        next.focus();
+
+        // Manually scroll the focused row into view, accounting for the sticky header
+        const headerRow = this._containerHead.dom.firstElementChild as HTMLElement;
+        const headerHeight = headerRow ? headerRow.offsetHeight : 0;
+        const containerRect = this.dom.getBoundingClientRect();
+        const rowRect = next.dom.getBoundingClientRect();
+
+        if (rowRect.top < containerRect.top + headerHeight) {
+            this.dom.scrollTop -= containerRect.top + headerHeight - rowRect.top;
+        } else if (rowRect.bottom > containerRect.bottom) {
+            this.dom.scrollTop += rowRect.bottom - containerRect.bottom;
+        }
+    }
+
+    _onDblClick(evt: MouseEvent) {
+        let target = evt.target as HTMLElement;
+        while (target && target !== this._containerBody.dom) {
+            if ((target as any).ui instanceof TableRow) {
+                const row = (target as any).ui as TableRow;
+                if (!row.hidden) {
+                    evt.preventDefault();
+                    evt.stopPropagation();
+                    this.emit('activate', row);
+                }
+                return;
+            }
+            target = target.parentElement;
+        }
     }
 
     // prevent scroll wheel while resizing
     // to avoid showing our 'clever' hacks
-    _onWheelWhileResizing(evt) {
+    _onWheelWhileResizing(evt: WheelEvent) {
         evt.preventDefault();
         evt.stopPropagation();
     }
@@ -340,14 +487,14 @@ class Table extends Container {
     // Executes specified function for each cell in the
     // specified column index for the specified TableRow container
     // The function has a signature of (Element) => {}
-    _forEachColumnCell(container, columnIndex, fn) {
-        container.forEachChild((row) => {
+    _forEachColumnCell(container: Container, columnIndex: number, fn: (cell: TableCell) => void) {
+        container.forEachChild((row: any) => {
             if (row instanceof TableRow) {
                 let index = columnIndex + 1;
                 for (let i = 0; i < row.dom.childNodes.length; i++) {
-                    const rowCell = row.dom.childNodes[i];
+                    const rowCell = row.dom.childNodes[i] as HTMLElement & { ui?: TableCell };
                     if (rowCell.ui && rowCell.ui instanceof TableCell) {
-                        index -= (rowCell.ui.colSpan || 1);
+                        index -= (rowCell.ui as any).colSpan || 1;
                         if (index === 0) {
                             fn(rowCell.ui);
                         } else if (index < 0) {
@@ -362,11 +509,11 @@ class Table extends Container {
     // Executes specified function for each cell in the
     // specified row index for the specified TableRow container
     // The function has a signature of (Element, cellIndex) => {}
-    _forEachRowCell(container, rowIndex, fn) {
+    _forEachRowCell(container: any, rowIndex: number, fn: (cell: any, index: number) => void) {
         const row = container.dom.childNodes[rowIndex];
         if (row.ui instanceof TableRow) {
             let index = -1;
-            row.childNodes.forEach((child) => {
+            row.childNodes.forEach((child: any) => {
                 if (child.ui instanceof TableCell) {
                     index++;
                     fn(child.ui, index);
@@ -377,7 +524,7 @@ class Table extends Container {
 
     // Set the current width of each column to its style.width property
     _freezeColumnWidth() {
-        this._forEachRowCell(this._containerHead, 0, (cell, columnIndex) => {
+        this._forEachRowCell(this._containerHead, 0, (cell: any, columnIndex: number) => {
             const width = cell.width; // get current numeric width
             cell.width = width; // set width to style.width
             this._columns[columnIndex].width = cell.width; // fetch real width again and store it
@@ -399,7 +546,7 @@ class Table extends Container {
         // and store them in _resizingVisibleRows.
         // We will hide the rest.
         let foundFirst = false;
-        let row = this.body.dom.childNodes[0];
+        let row = this.body.dom.childNodes[0] as HTMLElement & { ui?: TableRow };
         while (row) {
             if (row.ui instanceof TableRow && !row.ui.hidden) {
                 const rowRect = row.getBoundingClientRect();
@@ -415,7 +562,7 @@ class Table extends Container {
                 }
             }
 
-            row = row.nextSibling;
+            row = row.nextSibling as HTMLElement & { ui?: TableRow };
         }
 
         if (visible.length) {
@@ -439,7 +586,7 @@ class Table extends Container {
                 // should not see any movement or changes to the scrollview that way.
                 this.body.style.setProperty(CSS_PROPERTY_HEIGHT_BEFORE, `${beforeHeight}px`);
                 this.body.style.setProperty(CSS_PROPERTY_HEIGHT_AFTER, `${afterHeight}px`);
-                visible.forEach(dom => dom.classList.add(CLASS_RESIZING_VISIBLE));
+                visible.forEach((dom: HTMLElement) => dom.classList.add(CLASS_RESIZING_VISIBLE));
                 this.dom.scrollTop = scrollTop;
             });
         }
@@ -449,13 +596,13 @@ class Table extends Container {
     _restoreRowsOutOfView() {
         this.body.style.removeProperty(CSS_PROPERTY_HEIGHT_BEFORE);
         this.body.style.removeProperty(CSS_PROPERTY_HEIGHT_AFTER);
-        this._resizingVisibleRows.forEach(dom => dom.classList.remove(CLASS_RESIZING_VISIBLE));
+        this._resizingVisibleRows.forEach((dom: HTMLElement) => dom.classList.remove(CLASS_RESIZING_VISIBLE));
         this._resizingVisibleRows.length = 0;
         this.dom.scrollTop = this._prevScrollTop;
     }
 
     // Adds handle to resize column
-    _addResizeHandle(cell, colIndex) {
+    _addResizeHandle(cell: any, colIndex: number) {
         // add resize handle
         const handle = new Element({
             class: CLASS_CELL_HANDLE
@@ -464,7 +611,7 @@ class Table extends Container {
 
         handle.on('hover', () => {
             if (this._draggedColumn === null) {
-                this._forEachColumnCell(this._containerHead, colIndex, (cell) => {
+                this._forEachColumnCell(this._containerHead, colIndex, (cell: any) => {
                     cell.class.add(CLASS_CELL_ACTIVE);
                 });
             }
@@ -472,7 +619,7 @@ class Table extends Container {
 
         handle.on('hoverend', () => {
             if (this._draggedColumn === null) {
-                this._forEachColumnCell(this._containerHead, colIndex, (cell) => {
+                this._forEachColumnCell(this._containerHead, colIndex, (cell: any) => {
                     cell.class.remove(CLASS_CELL_ACTIVE);
                 });
             }
@@ -481,7 +628,7 @@ class Table extends Container {
         let pageX;
         let width;
 
-        const onMouseUp = (evt) => {
+        const onMouseUp = (evt: MouseEvent) => {
             if (evt.button !== 0) {
                 return;
             }
@@ -492,7 +639,7 @@ class Table extends Container {
             cleanUp();
         };
 
-        const onMouseMove = (evt) => {
+        const onMouseMove = (evt: MouseEvent) => {
             evt.stopPropagation();
 
             const column = this._columns[colIndex];
@@ -501,7 +648,7 @@ class Table extends Container {
             cell.width = newWidth;
         };
 
-        const onMouseDown = (evt) => {
+        const onMouseDown = (evt: MouseEvent) => {
             if (evt.button !== 0) {
                 return;
             }
@@ -545,7 +692,7 @@ class Table extends Container {
             }
 
             this.class.remove(CLASS_RESIZING);
-            this._forEachColumnCell(this._containerHead, colIndex, (cell) => {
+            this._forEachColumnCell(this._containerHead, colIndex, (cell: any) => {
                 cell.class.remove(CLASS_CELL_ACTIVE);
             });
 
@@ -556,12 +703,11 @@ class Table extends Container {
             this._restoreRowsOutOfView();
 
             this.dom.removeEventListener('wheel', this._domEvtWheel);
-
         };
 
         handle.dom.addEventListener('mousedown', onMouseDown, true);
 
-        handle.on('destroy', (dom) => {
+        handle.on('destroy', (dom: HTMLElement) => {
             dom.removeEventListener('mousedown', onMouseDown, true);
             cleanUp();
         });
@@ -571,12 +717,12 @@ class Table extends Container {
         const observers = this._observers;
         // sort.fn is provided sort with that
         if (this._sort.fn) {
-            observers.sort((a, b) => {
+            observers.sort((a: Observer, b: Observer) => {
                 return this._sort.fn(a, b, this._sort.ascending);
             });
         } else if (this._sort.key) {
             // if sort.key provided sort with that
-            observers.sort((a, b) => {
+            observers.sort((a: Observer, b: Observer) => {
                 let result = 0;
                 if (!a.has(this._sort.key)) {
                     if (b.has(this._sort.key)) {
@@ -616,6 +762,8 @@ class Table extends Container {
                 row.hidden = this._filterFn && !this._filterFn(row);
             }
         }
+
+        this._validateActiveRow();
     }
 
     /**
@@ -627,10 +775,10 @@ class Table extends Container {
      * - filter:delay - When an animation frame is requested to process another batch.
      * - filter:cancel - When filtering is canceled.
      *
-     * @param {number} batchLimit - The maximum number of rows to show
+     * @param batchLimit - The maximum number of rows to show
      * before requesting another animation frame.
      */
-    filterAsync(batchLimit) {
+    filterAsync(batchLimit: number) {
         let i = 0;
         batchLimit = batchLimit || 100;
         const children = this._containerBody.dom.childNodes;
@@ -661,6 +809,8 @@ class Table extends Container {
                 }
             }
 
+            this._validateActiveRow();
+
             if (i < len) {
                 this.emit('filter:delay');
                 this._filterAnimationFrame = requestAnimationFrame(next);
@@ -684,7 +834,7 @@ class Table extends Container {
         }
     }
 
-    link(observers) {
+    link(observers: Observer[] | null) {
         this.unlink();
 
         this._observers = observers;
@@ -701,6 +851,7 @@ class Table extends Container {
         }
 
         this.deselect();
+        this._activeRow = null;
 
         this._observers = null;
 
@@ -717,9 +868,9 @@ class Table extends Container {
      * Adds a single observer to display. Note that if you are adding multiple observers you should
      * use {@link link} instead.
      *
-     * @param {Observer} observer - The observer.
+     * @param observer - The observer.
      */
-    addObserver(observer) {
+    addObserver(observer: Observer) {
         if (!this._observers) {
             this._observers = [];
         }
@@ -736,9 +887,9 @@ class Table extends Container {
     /**
      * Removes a single observer.
      *
-     * @param {Observer} observer - The observer.
+     * @param observer - The observer.
      */
-    removeObserver(observer) {
+    removeObserver(observer: Observer) {
         if (!this._observers) {
             return;
         }
@@ -750,19 +901,24 @@ class Table extends Container {
 
         this._observers.splice(index, 1);
 
-        const row = this.body.dom.childNodes[index];
+        const row = this.body.dom.childNodes[index] as HTMLElement & { ui?: TableRow };
         if (row && row.ui) {
+            const wasActive = this._activeRow === row.ui;
             row.ui.selected = false;
             row.ui.destroy();
+            if (wasActive) {
+                this._activeRow = null;
+                this._validateActiveRow();
+            }
         }
     }
 
     /**
      * Sorts the observers again but only moves the row that corresponds to the specified observer.
      *
-     * @param {Observer} observer - The observer.
+     * @param observer - The observer.
      */
-    sortObserver(observer) {
+    sortObserver(observer: Observer) {
         if (!this._observers) {
             return;
         }
@@ -800,9 +956,9 @@ class Table extends Container {
     /**
      * Sort table entries by the column at the specified index.
      *
-     * @param {number} index - The column index.
+     * @param index - The column index.
      */
-    sortByColumnIndex(index) {
+    sortByColumnIndex(index: number) {
         const column = this._columns[index];
         if (!column) {
             return;
@@ -817,8 +973,10 @@ class Table extends Container {
         }
 
         // toggle ascending
-        if (column.sortKey && this._sort.sortKey === column.sortKey ||
-            column.sortFn && this._sort.fn === column.sortFn) {
+        if (
+            (column.sortKey && this._sort.key === column.sortKey) ||
+            (column.sortFn && this._sort.fn === column.sortFn)
+        ) {
             this._sort.ascending = !this._sort.ascending;
         }
 
@@ -827,7 +985,7 @@ class Table extends Container {
 
         if (this._getRowFn && this._observers) {
             const colIndex = this._columns.indexOf(column);
-            this._forEachRowCell(this._containerHead, 0, (cell, index) => {
+            this._forEachRowCell(this._containerHead, 0, (cell: any, index: number) => {
                 if (index === colIndex) {
                     cell.class.add(CLASS_SORT_CELL);
                     if (!this._sort.ascending) {
@@ -844,7 +1002,7 @@ class Table extends Container {
             requestAnimationFrame(() => {
                 this._sortObservers();
 
-                this._observers.forEach((observer, index) => {
+                this._observers.forEach((observer: Observer, index: number) => {
                     const row = this._getRowFn(observer);
                     if (row) {
                         const rowSiblings = row.parent.dom.childNodes;
@@ -854,7 +1012,6 @@ class Table extends Container {
                     }
                 });
             });
-
         } else {
             requestAnimationFrame(() => {
                 this._refreshLayout();
@@ -882,12 +1039,14 @@ class Table extends Container {
         }
 
         this._resizingVisibleRows.length = 0;
-        this.dom.addEventListener('wheel', this._domEvtWheel);
+        this.dom.removeEventListener('wheel', this._domEvtWheel);
+        this._containerBody.dom.removeEventListener('dblclick', this._onDblClickHandler);
+        this._containerBody.dom.removeEventListener('focusin', this._onFocusInHandler);
 
         super.destroy();
     }
 
-    set columns(value) {
+    set columns(value: TableColumn[]) {
         this._columns = value.slice();
         this._refreshLayout();
     }
@@ -922,14 +1081,6 @@ class Table extends Container {
 
     get isAscending() {
         return this._sort.ascending;
-    }
-
-    set allowRowFocus(value) {
-        this._allowRowFocus = value;
-    }
-
-    get allowRowFocus() {
-        return this._allowRowFocus;
     }
 }
 

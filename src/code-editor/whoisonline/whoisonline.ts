@@ -1,10 +1,11 @@
 editor.once('load', () => {
-    const whoisonline = { };
+    const whoisonline = {};
 
     editor.method('whoisonline:set', (assetId, list) => {
         const index = {};
         for (let i = 0; i < list.length; i++) {
-            index[list[i]] = true;
+            const id = list[i];
+            index[id] = true;
         }
 
         const existing = whoisonline[assetId] || {};
@@ -55,7 +56,7 @@ editor.once('load', () => {
 
     function connectToOpenDocs() {
         const openDocuments = editor.call('documents:list');
-        openDocuments.forEach(id => onOpenDocument(id));
+        openDocuments.forEach((id) => onOpenDocument(id));
     }
 
     editor.on('relay:connected', connectToOpenDocs);
@@ -67,7 +68,7 @@ editor.once('load', () => {
         }
     });
 
-    editor.on('relay:room:join', (data) => {
+    editor.on('relay:room:join', (data: { name: string; users?: string[]; userId?: string }) => {
         if (!data.name.startsWith('document-')) {
             return;
         }
@@ -85,7 +86,7 @@ editor.once('load', () => {
         }
     });
 
-    editor.on('relay:room:leave', (data) => {
+    editor.on('relay:room:leave', (data: { name: string; userId: string }) => {
         if (!data.name.startsWith('document-')) {
             return;
         }
@@ -110,7 +111,7 @@ editor.once('load', () => {
         onOpenDocument(asset.get('id'));
     });
 
-    function onOpenDocument(id) {
+    function onOpenDocument(id: string) {
         if (whoisonline[id]) {
             return;
         }
@@ -123,7 +124,7 @@ editor.once('load', () => {
         editor.call('relay:joinRoom', `document-${asset.get('uniqueId')}`);
     }
 
-    function onCloseDocument(id) {
+    function onCloseDocument(id: string) {
         const asset = editor.call('assets:get', id);
         if (asset) {
             editor.call('relay:leaveRoom', `document-${asset.get('uniqueId')}`);

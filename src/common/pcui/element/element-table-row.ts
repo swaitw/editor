@@ -1,45 +1,50 @@
+import type { ContainerArgs } from '@playcanvas/pcui';
 import { Container } from '@playcanvas/pcui';
 
-/**
- * @import { ContainerArgs } from '@playcanvas/pcui';
- */
+import type { Table } from './element-table';
 
 const CLASS_ROW = 'pcui-table-row';
 const CLASS_SELECTED_ROW = `${CLASS_ROW}-selected`;
 
 /**
- * @typedef TableRowArgs
- * @property {boolean} [header] - If true then this is a header row.
+ * The arguments for the {@link TableRow} constructor.
  */
+type TableRowArgs = {
+    /** If true then this is a header row */
+    header?: boolean;
+} & ContainerArgs;
 
 /**
  * Represents the row of a Table.
- *
- * @property {boolean} selected Whether the row is selected
- * @property {TableRow} previousSibling Returns the previous visible sibling row
- * @property {TableRow} nextSibling Returns the next visible sibling row
- * @property {Table} table Gets / sets the table that this row belongs to
  */
 class TableRow extends Container {
+    private _header: boolean;
+
+    private _table: Table | null;
+
+    private _selected: boolean;
+
+    private _domEvtFocus?: () => void;
+
+    private _domEvtBlur?: () => void;
+
     /**
      * Creates new TableRow.
      *
-     * @param {TableRowArgs & ContainerArgs} [args] - The arguments.
+     * @param args - The arguments.
      */
-    constructor(args) {
-        args = Object.assign({
-            tabIndex: args && args.header ? -1 : 0,
-            dom: document.createElement('tr')
-        }, args);
+    constructor(args: TableRowArgs = {}) {
+        const rowArgs: TableRowArgs = {
+            tabIndex: -1,
+            dom: document.createElement('tr'),
+            ...args
+        };
 
-        super(args);
+        super(rowArgs);
 
         this.class.add(CLASS_ROW);
 
-        if (args.header) {
-            this._header = true;
-        }
-
+        this._header = !!args.header;
         this._table = null;
         this._selected = false;
 
@@ -64,7 +69,7 @@ class TableRow extends Container {
         if (this._header) {
             return;
         }
-        this.dom.focus();
+        this.dom.focus({ preventScroll: true });
     }
 
     blur() {
@@ -89,15 +94,9 @@ class TableRow extends Container {
         super.destroy();
     }
 
-    set selected(value) {
+    set selected(value: boolean) {
         if (this._header) {
             return;
-        }
-
-        if (value) {
-            if (this.table && this.table.allowRowFocus) {
-                this.focus();
-            }
         }
 
         if (this.selected === value) {
@@ -145,7 +144,11 @@ class TableRow extends Container {
         return null;
     }
 
-    set table(value) {
+    get header() {
+        return this._header;
+    }
+
+    set table(value: Table | null) {
         this._table = value;
     }
 

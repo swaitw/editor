@@ -1,27 +1,25 @@
-import { ComponentInspector } from './component.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Size',
-    path: 'components.zone.size',
-    type: 'vec3',
-    args: {
-        precision: 2,
-        step: 0.1,
-        min: 0,
-        placeholder: ['W', 'H', 'D']
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Size',
+        path: 'components.zone.size',
+        type: 'vec3',
+        args: {
+            precision: 2,
+            step: 0.1,
+            min: 0,
+            placeholder: ['W', 'H', 'D']
+        }
     }
-}];
+];
 
 class ZoneComponentInspector extends ComponentInspector {
-    constructor(args) {
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'zone';
 
@@ -34,16 +32,6 @@ class ZoneComponentInspector extends ComponentInspector {
             templateOverridesInspector: this._templateOverridesInspector
         });
         this.append(this._attributesInspector);
-    }
-
-    link(entities) {
-        super.link(entities);
-        this._attributesInspector.link(entities);
-    }
-
-    unlink() {
-        super.unlink();
-        this._attributesInspector.unlink();
     }
 }
 

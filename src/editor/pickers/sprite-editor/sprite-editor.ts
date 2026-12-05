@@ -1,7 +1,8 @@
 import { Observer } from '@playcanvas/observer';
+import type { EventHandle } from '@playcanvas/observer';
 import { Button, Canvas, Container, Overlay, Panel } from '@playcanvas/pcui';
 
-import { buildQueryUrl, deepCopy } from '../../../common/utils.ts';
+import { buildQueryUrl, deepCopy } from '@/common/utils';
 
 editor.once('load', () => {
     const handleWidth = 10;
@@ -77,7 +78,7 @@ editor.once('load', () => {
         LEFT: 18
     };
 
-    const events = [];
+    const events: EventHandle[] = [];
 
     // create UI
     const root = editor.call('layout.root');
@@ -97,7 +98,7 @@ editor.once('load', () => {
 
     // close button
     const btnClose = new Button({
-        class: 'close',
+        class: ['icon-button', 'close'],
         icon: 'E132'
     });
     btnClose.on('click', () => {
@@ -155,8 +156,7 @@ editor.once('load', () => {
     });
     canvasPanel.append(canvas);
 
-    /** @type {HTMLCanvasElement} */
-    const canvasElement = canvas.dom;
+    const canvasElement = canvas.dom as HTMLCanvasElement;
     const ctx = canvasElement.getContext('2d');
 
     // bottom panel
@@ -174,7 +174,8 @@ editor.once('load', () => {
     middlePanel.append(bottomPanel);
 
     // Right panel
-    let rightPanel = null;
+    let rightPanel: Panel | null = null;
+    let rightPanelContent: Container | null = null;
 
     // controls observer (for zoom/brightness).
     const controls = new Observer({
@@ -182,11 +183,11 @@ editor.once('load', () => {
         brightness: 100
     });
 
-    const clamp = function (value, minValue, maxValue) {
+    const clamp = (value: number, minValue: number, maxValue: number): number => {
         return Math.min(Math.max(value, minValue), maxValue);
     };
 
-    const updateCursor = function () {
+    const updateCursor = (): void => {
         const cls = middlePanel.class;
 
         cls.remove('ew-resize');
@@ -196,7 +197,6 @@ editor.once('load', () => {
         cls.remove('move');
         cls.remove('grab');
         cls.remove('grabbing');
-
 
         if ((panning || shiftDown) && !selectedHandle) {
             if (panning) {
@@ -252,40 +252,40 @@ editor.once('load', () => {
         }
     };
 
-    const imageWidth = function () {
+    const imageWidth = (): number => {
         return controls.get('zoom') * (canvasRatio > aspectRatio ? canvas.height * aspectRatio : canvas.width);
     };
 
-    const imageHeight = function (zoom) {
+    const imageHeight = (): number => {
         return controls.get('zoom') * (canvasRatio <= aspectRatio ? canvas.width / aspectRatio : canvas.height);
     };
 
-    const imageLeft = function () {
+    const imageLeft = (): number => {
         return (pivotX + pivotOffsetX + zoomOffsetX) * canvas.width;
     };
 
-    const imageTop = function () {
+    const imageTop = (): number => {
         return (pivotY + pivotOffsetY + zoomOffsetY) * canvas.height;
     };
 
-    const frameLeft = function (frame, leftOffset, scaledWidth) {
-        return leftOffset + frame.rect[0] * scaledWidth / atlasImage.width;
+    const frameLeft = (frame, leftOffset: number, scaledWidth: number): number => {
+        return leftOffset + (frame.rect[0] * scaledWidth) / atlasImage.width;
     };
 
-    const frameTop = function (frame, topOffset, scaledHeight) {
+    const frameTop = (frame, topOffset: number, scaledHeight: number): number => {
         const inverted = 1 - (frame.rect[1] + frame.rect[3]) / atlasImage.height;
         return topOffset + inverted * scaledHeight;
     };
 
-    const frameWidth = function (frame, scaledWidth) {
-        return frame.rect[2] * scaledWidth / atlasImage.width;
+    const frameWidth = (frame, scaledWidth: number): number => {
+        return (frame.rect[2] * scaledWidth) / atlasImage.width;
     };
 
-    const frameHeight = function (frame, scaledHeight) {
-        return frame.rect[3] * scaledHeight / atlasImage.height;
+    const frameHeight = (frame, scaledHeight: number): number => {
+        return (frame.rect[3] * scaledHeight) / atlasImage.height;
     };
 
-    const setHandle = function (handle, frame, mousePoint) {
+    const setHandle = (handle, frame?, mousePoint?): void => {
         selectedHandle = handle;
         if (handle) {
             // this frame will be used as the source frame
@@ -295,15 +295,23 @@ editor.once('load', () => {
             // Store the real image coords of the mouse point
             // All offsets in modifyFrame will be calculated based on these coords
             if (mousePoint) {
-                startingHandleCoords.x = clamp((mousePoint.x - imageLeft()) * atlasImage.width / imageWidth(), 0, atlasImage.width);
-                startingHandleCoords.y = clamp((mousePoint.y - imageTop()) * atlasImage.height / imageHeight(), 0, atlasImage.height);
+                startingHandleCoords.x = clamp(
+                    ((mousePoint.x - imageLeft()) * atlasImage.width) / imageWidth(),
+                    0,
+                    atlasImage.width
+                );
+                startingHandleCoords.y = clamp(
+                    ((mousePoint.y - imageTop()) * atlasImage.height) / imageHeight(),
+                    0,
+                    atlasImage.height
+                );
             }
         }
 
         updateCursor();
     };
 
-    const windowToCanvas = function (windowX, windowY) {
+    const windowToCanvas = (windowX: number, windowY: number) => {
         const rect = canvas.dom.getBoundingClientRect();
         return {
             x: Math.round(windowX - rect.left),
@@ -311,7 +319,7 @@ editor.once('load', () => {
         };
     };
 
-    const resizeCanvas = function () {
+    const resizeCanvas = (): boolean => {
         let result = false;
 
         const width = canvasPanel.dom.clientWidth;
@@ -329,7 +337,15 @@ editor.once('load', () => {
         return result;
     };
 
-    const renderFrame = function (frame, left, top, width, height, offset, renderPivot) {
+    const renderFrame = (
+        frame,
+        left: number,
+        top: number,
+        width: number,
+        height: number,
+        offset?: number,
+        renderPivot?: boolean
+    ): void => {
         const x = frameLeft(frame, left, width);
         const y = frameTop(frame, top, height);
         const w = frameWidth(frame, width);
@@ -353,7 +369,7 @@ editor.once('load', () => {
         }
     };
 
-    const renderHandles = function (frame, left, top, width, height) {
+    const renderHandles = (frame, left: number, top: number, width: number, height: number): void => {
         const x = frameLeft(frame, left, width);
         const y = frameTop(frame, top, height);
         const w = frameWidth(frame, width);
@@ -408,186 +424,64 @@ editor.once('load', () => {
         ctx.lineWidth = 1;
 
         // top left corner
-        ctx.fillRect(
-            x - handleWidth / 2,
-            y - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect(x - handleWidth / 2, y - handleWidth / 2, handleWidth, handleWidth);
 
-        ctx.strokeRect(
-            x - handleWidth / 2,
-            y - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.strokeRect(x - handleWidth / 2, y - handleWidth / 2, handleWidth, handleWidth);
         // top right corner
-        ctx.fillRect(
-            x + w - handleWidth / 2,
-            y - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect(x + w - handleWidth / 2, y - handleWidth / 2, handleWidth, handleWidth);
 
-        ctx.strokeRect(
-            x + w - handleWidth / 2,
-            y - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.strokeRect(x + w - handleWidth / 2, y - handleWidth / 2, handleWidth, handleWidth);
 
         // bottom left corner
-        ctx.fillRect(
-            x - handleWidth / 2,
-            y + h - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect(x - handleWidth / 2, y + h - handleWidth / 2, handleWidth, handleWidth);
 
-        ctx.strokeRect(
-            x - handleWidth / 2,
-            y + h - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.strokeRect(x - handleWidth / 2, y + h - handleWidth / 2, handleWidth, handleWidth);
         // bottom right corner
-        ctx.fillRect(
-            x + w - handleWidth / 2,
-            y + h - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect(x + w - handleWidth / 2, y + h - handleWidth / 2, handleWidth, handleWidth);
 
-        ctx.strokeRect(
-            x + w - handleWidth / 2,
-            y + h - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-
+        ctx.strokeRect(x + w - handleWidth / 2, y + h - handleWidth / 2, handleWidth, handleWidth);
 
         ctx.fillStyle = COLOR_BLUE;
         ctx.strokeStyle = COLOR_DARK;
 
         // left border
-        ctx.fillRect(
-            lb - handleWidth / 2,
-            (bb + tb) / 2 - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-        ctx.strokeRect(
-            lb - handleWidth / 2,
-            (bb + tb) / 2 - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-
+        ctx.fillRect(lb - handleWidth / 2, (bb + tb) / 2 - handleWidth / 2, handleWidth, handleWidth);
+        ctx.strokeRect(lb - handleWidth / 2, (bb + tb) / 2 - handleWidth / 2, handleWidth, handleWidth);
 
         // bottom border
-        ctx.fillRect(
-            (lb + rb) / 2 - handleWidth / 2,
-            bb - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-        ctx.strokeRect(
-            (lb + rb) / 2 - handleWidth / 2,
-            bb - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect((lb + rb) / 2 - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
+        ctx.strokeRect((lb + rb) / 2 - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
 
         // right border
-        ctx.fillRect(
-            rb - handleWidth / 2,
-            (bb + tb) / 2 - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-        ctx.strokeRect(
-            rb - handleWidth / 2,
-            (bb + tb) / 2 - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect(rb - handleWidth / 2, (bb + tb) / 2 - handleWidth / 2, handleWidth, handleWidth);
+        ctx.strokeRect(rb - handleWidth / 2, (bb + tb) / 2 - handleWidth / 2, handleWidth, handleWidth);
 
         // top border
-        ctx.fillRect(
-            (lb + rb) / 2 - handleWidth / 2,
-            tb - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
-        ctx.strokeRect(
-            (lb + rb) / 2 - handleWidth / 2,
-            tb - handleWidth / 2,
-            handleWidth,
-            handleWidth
-        );
+        ctx.fillRect((lb + rb) / 2 - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
+        ctx.strokeRect((lb + rb) / 2 - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
 
         // bottom left border
         if (frame.border[0] || frame.border[1]) {
-            ctx.fillRect(
-                lb - handleWidth / 2,
-                bb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
-            ctx.strokeRect(
-                lb - handleWidth / 2,
-                bb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
+            ctx.fillRect(lb - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
+            ctx.strokeRect(lb - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
         }
 
         // bottom right border
         if (frame.border[1] || frame.border[2]) {
-            ctx.fillRect(
-                rb - handleWidth / 2,
-                bb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
-            ctx.strokeRect(
-                rb - handleWidth / 2,
-                bb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
+            ctx.fillRect(rb - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
+            ctx.strokeRect(rb - handleWidth / 2, bb - handleWidth / 2, handleWidth, handleWidth);
         }
 
         // top right border
         if (frame.border[2] || frame.border[3]) {
-            ctx.fillRect(
-                rb - handleWidth / 2,
-                tb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
-            ctx.strokeRect(
-                rb - handleWidth / 2,
-                tb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
+            ctx.fillRect(rb - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
+            ctx.strokeRect(rb - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
         }
 
         // top left border
         if (frame.border[3] || frame.border[0]) {
-            ctx.fillRect(
-                lb - handleWidth / 2,
-                tb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
-            ctx.strokeRect(
-                lb - handleWidth / 2,
-                tb - handleWidth / 2,
-                handleWidth,
-                handleWidth
-            );
+            ctx.fillRect(lb - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
+            ctx.strokeRect(lb - handleWidth / 2, tb - handleWidth / 2, handleWidth, handleWidth);
         }
 
         // pivot
@@ -606,7 +500,7 @@ editor.once('load', () => {
         ctx.stroke();
     };
 
-    const renderBorderLines = function (frame, left, top, width, height) {
+    const renderBorderLines = (frame, left: number, top: number, width: number, height: number): void => {
         const x = frameLeft(frame, left, width);
         const y = frameTop(frame, top, height);
         const w = frameWidth(frame, width);
@@ -644,7 +538,7 @@ editor.once('load', () => {
         }
     };
 
-    const renderCanvas = function () {
+    const renderCanvas = (): void => {
         queuedRender = false;
 
         if (overlay.hidden) {
@@ -688,12 +582,7 @@ editor.once('load', () => {
         ctx.fillRect(0, top + height, canvas.width, canvas.height - top - height);
 
         // draw image
-        ctx.drawImage(
-            atlasImage,
-            0, 0,
-            atlasImage.width, atlasImage.height,
-            left, top, width, height
-        );
+        ctx.drawImage(atlasImage, 0, 0, atlasImage.width, atlasImage.height, left, top, width, height);
 
         // scroll checkerboard pattern
         const checkLeft = left;
@@ -796,7 +685,7 @@ editor.once('load', () => {
             ctx.strokeStyle = COLOR_DARK;
 
             // draw newFrame or selected frame
-            if (frame !== newFrame || newFrame.rect[2] !== 0 && newFrame.rect[3] !== 0) {
+            if (frame !== newFrame || (newFrame.rect[2] !== 0 && newFrame.rect[3] !== 0)) {
                 renderFrame(frame, left, top, width, height);
             }
 
@@ -809,7 +698,7 @@ editor.once('load', () => {
         }
     };
 
-    const queueRender = function () {
+    const queueRender = (): void => {
         if (queuedRender || overlay.hidden) {
             return;
         }
@@ -817,11 +706,11 @@ editor.once('load', () => {
         requestAnimationFrame(renderCanvas);
     };
 
-    const rectContainsPoint = function (p, left, top, width, height) {
+    const rectContainsPoint = (p, left: number, top: number, width: number, height: number): boolean => {
         return left <= p.x && left + width >= p.x && top <= p.y && top + height >= p.y;
     };
 
-    const framesHitTest = function (p) {
+    const framesHitTest = (p): string | null => {
         const imgWidth = imageWidth();
         const imgHeight = imageHeight();
         const imgLeft = imageLeft();
@@ -843,7 +732,7 @@ editor.once('load', () => {
         return null;
     };
 
-    const handlesHitTest = function (p, frame) {
+    const handlesHitTest = (p, frame) => {
         if (!editor.call('permissions:write')) {
             return false;
         }
@@ -934,7 +823,15 @@ editor.once('load', () => {
             return HANDLE.BOTTOM_LEFT;
         }
         // bottom right corner
-        if (rectContainsPoint(p, left + width - handleWidth / 2, top + height - handleWidth / 2, handleWidth, handleWidth)) {
+        if (
+            rectContainsPoint(
+                p,
+                left + width - handleWidth / 2,
+                top + height - handleWidth / 2,
+                handleWidth,
+                handleWidth
+            )
+        ) {
             return HANDLE.BOTTOM_RIGHT;
         }
 
@@ -968,7 +865,15 @@ editor.once('load', () => {
             return HANDLE.LEFT;
         }
         // right edge
-        if (rectContainsPoint(p, left + width - handleWidth / 2, top + handleWidth / 2, handleWidth, height - handleWidth)) {
+        if (
+            rectContainsPoint(
+                p,
+                left + width - handleWidth / 2,
+                top + handleWidth / 2,
+                handleWidth,
+                height - handleWidth
+            )
+        ) {
             return HANDLE.RIGHT;
         }
         // top edge
@@ -976,7 +881,15 @@ editor.once('load', () => {
             return HANDLE.TOP;
         }
         // bottom edge
-        if (rectContainsPoint(p, left + handleWidth / 2, top + height - handleWidth / 2, width - handleWidth, handleWidth)) {
+        if (
+            rectContainsPoint(
+                p,
+                left + handleWidth / 2,
+                top + height - handleWidth / 2,
+                width - handleWidth,
+                handleWidth
+            )
+        ) {
             return HANDLE.BOTTOM;
         }
 
@@ -989,7 +902,7 @@ editor.once('load', () => {
     };
 
     // Modify a frame using the specified handle
-    const modifyFrame = function (handle, frame, mousePoint) {
+    const modifyFrame = (handle, frame, mousePoint): void => {
         const imgWidth = imageWidth();
         const imgHeight = imageHeight();
         const imgLeft = imageLeft();
@@ -1000,11 +913,11 @@ editor.once('load', () => {
 
         const p = mousePoint;
 
-        const currentX = realWidth * (p.x - imgLeft) / imgWidth;
+        const currentX = (realWidth * (p.x - imgLeft)) / imgWidth;
         if (currentX < 0 && startingHandleCoords.x <= 0) {
             return;
         }
-        const currentY = realHeight * (p.y - imgTop) / imgHeight;
+        const currentY = (realHeight * (p.y - imgTop)) / imgHeight;
         if (currentY < 0 && startingHandleCoords.y <= 0) {
             return;
         }
@@ -1267,7 +1180,6 @@ editor.once('load', () => {
                 frame.rect[1] = startingHandleFrame.rect[1] + dy;
                 frame.rect[3] = startingHandleFrame.rect[3] - dy;
 
-
                 if (frame.rect[1] + frame.rect[3] > realHeight) {
                     frame.rect[3] = realHeight - frame.rect[1];
                 }
@@ -1289,39 +1201,75 @@ editor.once('load', () => {
                 break;
             }
             case HANDLE.BORDER_TOP_LEFT: {
-                frame.border[3] = Math.min(Math.max(startingHandleFrame.border[3] + dy, 0), frame.rect[3] - frame.border[1]);
-                frame.border[0] = Math.min(Math.max(startingHandleFrame.border[0] + dx, 0), frame.rect[2] - frame.border[2]);
+                frame.border[3] = Math.min(
+                    Math.max(startingHandleFrame.border[3] + dy, 0),
+                    frame.rect[3] - frame.border[1]
+                );
+                frame.border[0] = Math.min(
+                    Math.max(startingHandleFrame.border[0] + dx, 0),
+                    frame.rect[2] - frame.border[2]
+                );
                 break;
             }
             case HANDLE.BORDER_TOP: {
-                frame.border[3] = Math.min(Math.max(startingHandleFrame.border[3] + dy, 0), frame.rect[3] - frame.border[1]);
+                frame.border[3] = Math.min(
+                    Math.max(startingHandleFrame.border[3] + dy, 0),
+                    frame.rect[3] - frame.border[1]
+                );
                 break;
             }
             case HANDLE.BORDER_TOP_RIGHT: {
-                frame.border[2] = Math.min(Math.max(startingHandleFrame.border[2] - dx, 0), frame.rect[2] - frame.border[0]);
-                frame.border[3] = Math.min(Math.max(startingHandleFrame.border[3] + dy, 0), frame.rect[3] - frame.border[1]);
+                frame.border[2] = Math.min(
+                    Math.max(startingHandleFrame.border[2] - dx, 0),
+                    frame.rect[2] - frame.border[0]
+                );
+                frame.border[3] = Math.min(
+                    Math.max(startingHandleFrame.border[3] + dy, 0),
+                    frame.rect[3] - frame.border[1]
+                );
                 break;
             }
             case HANDLE.BORDER_LEFT: {
-                frame.border[0] = Math.min(Math.max(startingHandleFrame.border[0] + dx, 0), frame.rect[2] - frame.border[2]);
+                frame.border[0] = Math.min(
+                    Math.max(startingHandleFrame.border[0] + dx, 0),
+                    frame.rect[2] - frame.border[2]
+                );
                 break;
             }
             case HANDLE.BORDER_RIGHT: {
-                frame.border[2] = Math.min(Math.max(startingHandleFrame.border[2] - dx, 0), frame.rect[2] - frame.border[0]);
+                frame.border[2] = Math.min(
+                    Math.max(startingHandleFrame.border[2] - dx, 0),
+                    frame.rect[2] - frame.border[0]
+                );
                 break;
             }
             case HANDLE.BORDER_BOTTOM_LEFT: {
-                frame.border[0] = Math.min(Math.max(startingHandleFrame.border[0] + dx, 0), frame.rect[2] - frame.border[2]);
-                frame.border[1] = Math.min(Math.max(startingHandleFrame.border[1] - dy, 0), frame.rect[3] - frame.border[3]);
+                frame.border[0] = Math.min(
+                    Math.max(startingHandleFrame.border[0] + dx, 0),
+                    frame.rect[2] - frame.border[2]
+                );
+                frame.border[1] = Math.min(
+                    Math.max(startingHandleFrame.border[1] - dy, 0),
+                    frame.rect[3] - frame.border[3]
+                );
                 break;
             }
             case HANDLE.BORDER_BOTTOM: {
-                frame.border[1] = Math.min(Math.max(startingHandleFrame.border[1] - dy, 0), frame.rect[3] - frame.border[3]);
+                frame.border[1] = Math.min(
+                    Math.max(startingHandleFrame.border[1] - dy, 0),
+                    frame.rect[3] - frame.border[3]
+                );
                 break;
             }
             case HANDLE.BORDER_BOTTOM_RIGHT: {
-                frame.border[2] = Math.min(Math.max(startingHandleFrame.border[2] - dx, 0), frame.rect[2] - frame.border[0]);
-                frame.border[1] = Math.min(Math.max(startingHandleFrame.border[1] - dy, 0), frame.rect[3] - frame.border[3]);
+                frame.border[2] = Math.min(
+                    Math.max(startingHandleFrame.border[2] - dx, 0),
+                    frame.rect[2] - frame.border[0]
+                );
+                frame.border[1] = Math.min(
+                    Math.max(startingHandleFrame.border[1] - dy, 0),
+                    frame.rect[3] - frame.border[3]
+                );
                 break;
             }
             case HANDLE.PIVOT: {
@@ -1334,14 +1282,14 @@ editor.once('load', () => {
                 break;
             }
             case HANDLE.FRAME: {
-                frame.rect[0] = clamp(startingHandleFrame.rect[0] + (dx), 0, realWidth - frame.rect[2]);
-                frame.rect[1] = clamp(startingHandleFrame.rect[1] - (dy), 0, realHeight - frame.rect[3]);
+                frame.rect[0] = clamp(startingHandleFrame.rect[0] + dx, 0, realWidth - frame.rect[2]);
+                frame.rect[1] = clamp(startingHandleFrame.rect[1] - dy, 0, realHeight - frame.rect[3]);
                 break;
             }
         }
     };
 
-    const resetControls = function () {
+    const resetControls = (): void => {
         controls.set('zoom', 1);
         pivotX = 0;
         pivotY = 0;
@@ -1351,7 +1299,7 @@ editor.once('load', () => {
         zoomOffsetY = 0;
     };
 
-    const startPanning = function (x, y) {
+    const startPanning = (x: number, y: number): void => {
         panning = true;
         mouseX = x;
         mouseY = y;
@@ -1360,7 +1308,7 @@ editor.once('load', () => {
         updateCursor();
     };
 
-    const stopPanning = function () {
+    const stopPanning = (): void => {
         panning = false;
         pivotX += pivotOffsetX;
         pivotY += pivotOffsetY;
@@ -1369,7 +1317,7 @@ editor.once('load', () => {
         updateCursor();
     };
 
-    const onKeyDown = function (e) {
+    const onKeyDown = (e: KeyboardEvent): void => {
         if (e.shiftKey) {
             shiftDown = true;
             updateCursor();
@@ -1378,7 +1326,7 @@ editor.once('load', () => {
         ctrlDown = e.ctrlKey || e.metaKey;
     };
 
-    const onKeyUp = function (e) {
+    const onKeyUp = (e: KeyboardEvent): void => {
         if (!e.shiftKey) {
             shiftDown = false;
             if (panning) {
@@ -1391,7 +1339,7 @@ editor.once('load', () => {
         ctrlDown = e.ctrlKey || e.metaKey;
     };
 
-    const onMouseDown = function (e) {
+    const onMouseDown = (e: MouseEvent): void => {
         if (e.button === 0) {
             leftButtonDown = true;
         } else if (e.button === 1) {
@@ -1401,7 +1349,7 @@ editor.once('load', () => {
         ctrlDown = e.ctrlKey || e.metaKey;
 
         // start panning with left button and shift
-        if (!panning && (leftButtonDown && shiftDown || middleButtonDown)) {
+        if (!panning && ((leftButtonDown && shiftDown) || middleButtonDown)) {
             startPanning(e.clientX, e.clientY);
             return;
         }
@@ -1416,7 +1364,7 @@ editor.once('load', () => {
 
         // if a frame is already selected try to select one of its handles
         if (selected && !ctrlDown) {
-            oldFrame = atlasAsset.get(`data.frames.${selected}`);
+            oldFrame = deepCopy(atlasAsset.get(`data.frames.${selected}`));
             if (oldFrame) {
                 setHandle(handlesHitTest(p, oldFrame), oldFrame, p);
 
@@ -1424,7 +1372,6 @@ editor.once('load', () => {
                     updateCursor();
                     queueRender();
                 }
-
             }
         }
 
@@ -1440,7 +1387,9 @@ editor.once('load', () => {
                     });
                 }
             } else {
-                let keys = spriteEditMode ? editor.call('picker:sprites:newSpriteFrames') : editor.call('picker:sprites:highlightedFrames');
+                let keys = spriteEditMode
+                    ? editor.call('picker:sprites:newSpriteFrames')
+                    : editor.call('picker:sprites:highlightedFrames');
                 const idx = keys.indexOf(frameUnderCursor);
                 // deselect already highlighted frame if ctrl is pressed
                 if (idx !== -1 && ctrlDown) {
@@ -1464,7 +1413,7 @@ editor.once('load', () => {
         // if no frame selected then start a new frame
         if (!selected && !spriteEditMode && editor.call('permissions:write')) {
             const diffX = clamp((p.x - imageLeft()) / imageWidth(), 0, 1);
-            const diffY = clamp((1 - (p.y - imageTop()) / imageHeight()), 0, 1);
+            const diffY = clamp(1 - (p.y - imageTop()) / imageHeight(), 0, 1);
 
             const x = Math.floor(atlasImage.width * diffX);
             const y = Math.floor(atlasImage.height * diffY);
@@ -1479,7 +1428,7 @@ editor.once('load', () => {
         }
     };
 
-    const onMouseMove = function (e) {
+    const onMouseMove = (e: MouseEvent): void => {
         mouseX = e.clientX;
         mouseY = e.clientY;
 
@@ -1532,7 +1481,7 @@ editor.once('load', () => {
         }
     };
 
-    const onMouseUp = function (e) {
+    const onMouseUp = (e: MouseEvent): void => {
         if (e.button === 0) {
             leftButtonDown = false;
         } else if (e.button === 1) {
@@ -1552,7 +1501,6 @@ editor.once('load', () => {
 
         // if we've been editing a new frame then create it
         if (newFrame) {
-
             // don't generate it if it's too small
             if (newFrame.rect[2] !== 0 && newFrame.rect[3] !== 0) {
                 // generate key name for new frame
@@ -1591,7 +1539,6 @@ editor.once('load', () => {
                         break;
                     }
 
-
                     if (oldFrame.border[i] !== frame.border[i]) {
                         dirty = true;
                         break;
@@ -1615,18 +1562,18 @@ editor.once('load', () => {
         }
     };
 
-    const onWheel = function (e) {
+    const onWheel = (e: WheelEvent): void => {
         e.preventDefault();
         e.stopPropagation();
 
-        const wheel = e.deltaY > 0 ? -0.1 : (e.deltaY < 0 ? 0.1 : 0);
+        const wheel = e.deltaY > 0 ? -0.1 : e.deltaY < 0 ? 0.1 : 0;
         if (wheel !== 0) {
             const newZoom = Math.max(0.7, controls.get('zoom') + wheel);
             controls.set('zoom', newZoom);
         }
     };
 
-    const registerInputListeners = function () {
+    const registerInputListeners = (): void => {
         window.addEventListener('keydown', onKeyDown);
         window.addEventListener('keyup', onKeyUp);
         window.addEventListener('mouseup', onMouseUp);
@@ -1637,7 +1584,7 @@ editor.once('load', () => {
         // 'F' hotkey to focus canvas
         editor.call('hotkey:register', 'sprite-editor-focus', {
             key: 'f',
-            callback: function () {
+            callback: () => {
                 editor.call('picker:sprites:focus');
             }
         });
@@ -1645,7 +1592,7 @@ editor.once('load', () => {
         // Esc to deselect and if no selection close the window
         editor.call('hotkey:register', 'sprite-editor-esc', {
             key: 'Escape',
-            callback: function () {
+            callback: () => {
                 if (editor.call('picker:isOpen', 'confirm')) {
                     return;
                 }
@@ -1673,7 +1620,7 @@ editor.once('load', () => {
         });
     };
 
-    const unregisterInputListeners = function () {
+    const unregisterInputListeners = (): void => {
         window.removeEventListener('keydown', onKeyDown);
         window.removeEventListener('keyup', onKeyUp);
         window.removeEventListener('mouseup', onMouseUp);
@@ -1684,7 +1631,6 @@ editor.once('load', () => {
         editor.call('hotkey:unregister', 'sprite-editor-focus');
         editor.call('hotkey:unregister', 'sprite-editor-esc');
     };
-
 
     controls.on('zoom:set', (value, oldValue) => {
         if (overlay.hidden) {
@@ -1704,8 +1650,12 @@ editor.once('load', () => {
         // if the mouse cursor is not on the canvas
         // then use canvas center point as zoom pivot
         const canvasRect = canvas.dom.getBoundingClientRect();
-        if (mouseX < canvasRect.left || mouseX > canvasRect.right ||
-            mouseY < canvasRect.top || mouseY > canvasRect.bottom) {
+        if (
+            mouseX < canvasRect.left ||
+            mouseX > canvasRect.right ||
+            mouseY < canvasRect.top ||
+            mouseY > canvasRect.bottom
+        ) {
             x = canvas.width / 2;
             y = canvas.height / 2;
         } else {
@@ -1714,18 +1664,18 @@ editor.once('load', () => {
         }
 
         // calculate zoom difference percentage
-        const zoomDiff = (value - oldValue);
+        const zoomDiff = value - oldValue;
         const z = zoomDiff / oldValue;
 
         // calculate zoom offset based on the current zoom pivot
-        zoomOffsetX = -z * (x - imageLeft()) / canvas.width;
-        zoomOffsetY = -z * (y - imageTop()) / canvas.height;
+        zoomOffsetX = (-z * (x - imageLeft())) / canvas.width;
+        zoomOffsetY = (-z * (y - imageTop())) / canvas.height;
 
         // re-render
         queueRender();
     });
 
-    const updateRightPanel = function () {
+    const updateRightPanel = (): void => {
         if (!rightPanel) {
             rightPanel = new Panel({
                 class: ['right-panel', 'attributes'],
@@ -1735,13 +1685,29 @@ editor.once('load', () => {
                 resizable: 'left',
                 resizeMax: 512,
                 resizeMin: 256,
-                scrollable: true,
                 width: 320
             });
             panel.append(rightPanel);
+
+            // Create scrollable content area inside the panel
+            rightPanelContent = new Container({
+                class: 'right-panel-content',
+                scrollable: true
+            });
+            rightPanel.append(rightPanelContent);
         } else {
             // emit 'clear' event to clear existing children of right panel
             rightPanel.emit('clear');
+
+            // Destroy old content container and create new one
+            if (rightPanelContent) {
+                rightPanelContent.destroy();
+            }
+            rightPanelContent = new Container({
+                class: 'right-panel-content',
+                scrollable: true
+            });
+            rightPanel.append(rightPanelContent);
         }
 
         if (!atlasImageLoaded) {
@@ -1751,22 +1717,24 @@ editor.once('load', () => {
         const spriteAsset = editor.call('picker:sprites:selectedSprite');
 
         if (spriteAsset) {
-            editor.call('picker:sprites:attributes:sprite', { atlasAsset: atlasAsset, atlasImage: atlasImage, spriteAsset: spriteAsset });
+            editor.call('picker:sprites:attributes:sprite', { atlasAsset, atlasImage, spriteAsset });
         } else {
             const highlightedFrames = editor.call('picker:sprites:highlightedFrames');
             if (highlightedFrames.length) {
-                editor.call('picker:sprites:attributes:frames', { atlasAsset: atlasAsset, atlasImage: atlasImage, frames: highlightedFrames });
-                editor.call('picker:sprites:attributes:frames:relatedSprites', { atlasAsset: atlasAsset, frames: highlightedFrames });
+                editor.call('picker:sprites:attributes:frames', { atlasAsset, atlasImage, frames: highlightedFrames });
+                editor.call('picker:sprites:attributes:frames:relatedSprites', {
+                    atlasAsset,
+                    frames: highlightedFrames
+                });
             } else {
                 editor.call('picker:sprites:attributes:atlas', atlasAsset);
-                editor.call('picker:sprites:attributes:slice', { atlasAsset: atlasAsset, atlasImage: atlasImage, atlasImageData: atlasImageData });
-                editor.call('picker:sprites:attributes:importFrames', { atlasAsset: atlasAsset });
+                editor.call('picker:sprites:attributes:slice', { atlasAsset, atlasImage, atlasImageData });
+                editor.call('picker:sprites:attributes:importFrames', { atlasAsset });
             }
         }
     };
 
-
-    const showEditor = function (asset) {
+    const showEditor = (asset): void => {
         let _spriteAsset = null;
         if (asset.get('type') === 'textureatlas') {
             atlasAsset = asset;
@@ -1787,19 +1755,21 @@ editor.once('load', () => {
         overlay.hidden = false;
 
         atlasImageLoaded = false;
-        atlasImage.onload = function () {
+        atlasImage.onload = () => {
             atlasImageLoaded = true;
 
             // get image data
             atlasImageDataCanvas.width = atlasImage.width;
             atlasImageDataCanvas.height = atlasImage.height;
             atlasImageDataCanvas.getContext('2d').drawImage(atlasImage, 0, 0, atlasImage.width, atlasImage.height);
-            atlasImageData = atlasImageDataCanvas.getContext('2d').getImageData(0, 0, atlasImage.width, atlasImage.height);
+            atlasImageData = atlasImageDataCanvas
+                .getContext('2d')
+                .getImageData(0, 0, atlasImage.width, atlasImage.height);
 
             aspectRatio = atlasImage.width / atlasImage.height;
 
-            editor.call('picker:sprites:frames', { atlasAsset: atlasAsset });
-            editor.call('picker:sprites:spriteassets', { atlasAsset: atlasAsset });
+            editor.call('picker:sprites:frames', { atlasAsset });
+            editor.call('picker:sprites:spriteassets', { atlasAsset });
             editor.emit('picker:sprites:open');
 
             if (_spriteAsset) {
@@ -1808,7 +1778,6 @@ editor.once('load', () => {
                 updateRightPanel();
                 renderCanvas();
             }
-
         };
 
         atlasImage.src = buildQueryUrl(atlasAsset.get('file.url'), { t: atlasAsset.get('file.hash') });
@@ -1816,9 +1785,11 @@ editor.once('load', () => {
         // listen to atlas changes and render
         events.push(atlasAsset.on('*:set', queueRender));
         events.push(atlasAsset.on('*:unset', queueRender));
-        events.push(atlasAsset.on('name:set', (value) => {
-            panel.headerText = `SPRITE EDITOR - ${value.toUpperCase()}`;
-        }));
+        events.push(
+            atlasAsset.on('name:set', (value) => {
+                panel.headerText = `SPRITE EDITOR - ${value.toUpperCase()}`;
+            })
+        );
 
         // resize 20 times a second - if size is the same nothing will happen
         if (resizeInterval) {
@@ -1849,7 +1820,7 @@ editor.once('load', () => {
         });
     };
 
-    const cleanUp = function () {
+    const cleanUp = (): void => {
         // reset controls
         controls.set('zoom', 1);
         controls.set('brightness', 100);
@@ -1866,6 +1837,7 @@ editor.once('load', () => {
             rightPanel.emit('clear');
             rightPanel.destroy();
             rightPanel = null;
+            rightPanelContent = null;
         }
 
         leftPanel.emit('clear');
@@ -1898,9 +1870,7 @@ editor.once('load', () => {
         middlePanel.class.remove('grab');
         middlePanel.class.remove('grabbing');
 
-        for (let i = 0; i < events.length; i++) {
-            events[i].unbind();
-        }
+        events.forEach((event) => event.unbind());
         events.length = 0;
 
         unregisterInputListeners();
@@ -1921,6 +1891,11 @@ editor.once('load', () => {
     // Return right panel
     editor.method('picker:sprites:rightPanel', () => {
         return rightPanel;
+    });
+
+    // Return right panel scrollable content area
+    editor.method('picker:sprites:rightPanelContent', () => {
+        return rightPanelContent;
     });
 
     // Return main panel
@@ -1984,7 +1959,6 @@ editor.once('load', () => {
             pivotOffsetX = 0;
             zoomOffsetY = 0;
             pivotOffsetY = 0;
-
         } else {
             resetControls();
         }
@@ -2020,10 +1994,10 @@ editor.once('load', () => {
         editor.api.globals.history.add({
             name: 'open sprite editor',
             combine: false,
-            undo: function () {
+            undo: () => {
                 overlay.hidden = true;
             },
-            redo: function () {
+            redo: () => {
                 const currentAsset = editor.call('assets:get', asset.get('id'));
                 if (!currentAsset) {
                     return;
@@ -2054,7 +2028,7 @@ editor.once('load', () => {
             editor.api.globals.history.add({
                 name: 'close sprite editor',
                 combine: false,
-                undo: function () {
+                undo: () => {
                     const asset = editor.call('assets:get', currentAsset.get('id'));
                     if (!asset) {
                         return;
@@ -2062,7 +2036,7 @@ editor.once('load', () => {
 
                     showEditor(asset);
                 },
-                redo: function () {
+                redo: () => {
                     suspendCloseUndo = true;
                     overlay.hidden = true;
                     suspendCloseUndo = false;

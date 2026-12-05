@@ -1,46 +1,35 @@
+import type { EventHandle } from '@playcanvas/observer';
+import type { Element } from '@playcanvas/pcui';
 import { Container } from '@playcanvas/pcui';
-
-/**
- * @import { Element } from '@playcanvas/pcui';
- * @import { EventHandle } from '@playcanvas/observer';
- */
 
 /**
  * A floating tooltip that can be attached to a target element.
  */
 class Tooltip extends Container {
-    /**
-     * @type {number}
-     * @private
-     */
-    _margin = 10;
+    private _margin = 10;
 
-    /**
-     * @type {number}
-     * @private
-     */
-    _delay = 200;
+    private _delay = 200;
 
-    /**
-     * @type {Map<Element, {
-     * container: Container,
-     * target: Element,
-     * arrow: HTMLDivElement,
-     * events: EventHandle[]
-     * }>}
-     * @private
-     */
-    _targets = new Map();
+    private _targets = new Map<
+        Element,
+        {
+            container: Container;
+            target: Element;
+            arrow: HTMLDivElement;
+            events: EventHandle[];
+            cancel: () => void;
+        }
+    >();
+
+    // the single container currently shown; the singleton shows one at a time (gh 2133)
+    private _shown: Container | null = null;
 
     /**
      * Creates new tooltip.
      *
-     * @param {object} [args] - The arguments.
-     * @param {string} [args.id] - The element id.
-     * @param {number} [args.delay] - The delay in milliseconds before the tooltip is shown.
-     * @param {number} [args.margin] - The margin in pixels between the tooltip and the target element.
+     * @param args - The arguments.
      */
-    constructor({ id, delay, margin } = {}) {
+    constructor({ id, delay, margin }: { id?: string; delay?: number; margin?: number } = {}) {
         super({
             id,
             class: 'pcui-tooltip',
@@ -52,10 +41,8 @@ class Tooltip extends Container {
 
     /**
      * The margin in pixels between the tooltip and the target element.
-     *
-     * @type {number}
      */
-    set margin(value) {
+    set margin(value: number) {
         this._margin = value ?? this._margin;
     }
 
@@ -65,10 +52,8 @@ class Tooltip extends Container {
 
     /**
      * The delay in milliseconds before the tooltip is shown.
-     *
-     * @type {number}
      */
-    set delay(value) {
+    set delay(value: number) {
         this._delay = value ?? this._delay;
     }
 
@@ -77,15 +62,13 @@ class Tooltip extends Container {
     }
 
     /**
-     * @param {'top'|'bottom'|'left'|'right'} align - The side of the tooltip that is aligned to the
-     * target element.
-     * @param {Element} horzAlignEl - The tooltip will use this element to align itself horizontally
+     * @param align - The side of the tooltip that is aligned to the target element.
+     * @param horzAlignEl - The tooltip will use this element to align itself horizontally
      * depending on the {@link Tooltip#align } property.
-     * @param {Element} vertAlignEl - The tooltip will use this element to align itself vertically
+     * @param vertAlignEl - The tooltip will use this element to align itself vertically
      * depending on the {@link Tooltip#align} property.
-     * @private
      */
-    _realign(align, horzAlignEl, vertAlignEl) {
+    private _realign(align: 'top' | 'bottom' | 'left' | 'right', horzAlignEl: Element, vertAlignEl: Element) {
         if (!horzAlignEl || horzAlignEl.destroyed) {
             return;
         }
@@ -151,35 +134,36 @@ class Tooltip extends Container {
     /**
      * Attaches the tooltip to a target element.
      *
-     * @param {object} args - The arguments
-     * @param {Container} args.container - The tooltip element.
-     * @param {Element} args.target - The target element.
-     * @param {Element} [args.horzAlignEl] - The tooltip will use this element to
-     * align itself horizontally depending on the Tooltip#align property.
-     * @param {Element} [args.vertAlignEl] - The tooltip will use this element to align
-     * @param {'top'|'bottom'|'left'|'right'} [args.align] - The side of the tooltip that is aligned to the target element.
-     * @returns {Tooltip} The tooltip.
+     * @param args - The arguments
+     * @returns The tooltip.
      */
     attach({
         container,
         target,
         horzAlignEl,
         vertAlignEl,
-        align = 'right'
+        align = 'right',
+        arrowAlign
+    }: {
+        container: Container;
+        target: Element;
+        horzAlignEl?: Element;
+        vertAlignEl?: Element;
+        align?: 'top' | 'bottom' | 'left' | 'right';
+        arrowAlign?: 'start' | 'end';
     }) {
         const horz = horzAlignEl ?? target;
         const vert = vertAlignEl ?? target;
 
         const events = [];
         let timeout = null;
-        let appended = false;
 
         const defer = () => {
             if (timeout) {
                 clearTimeout(timeout);
                 timeout = null;
             }
-            return new Promise((resolve) => {
+            return new Promise<void>((resolve) => {
                 timeout = setTimeout(() => {
                     timeout = null;
                     resolve();
@@ -189,10 +173,21 @@ class Tooltip extends Container {
 
         const hover = () => {
             defer().then(() => {
+                // the target may have been detached, or the container destroyed, while the show
+                // was pending; showing it now would leave it stuck with no hoverend (gh 2225)
+                if (container.destroyed || !this._targets.has(target)) {
+                    return;
+                }
+                // drop whatever was shown before. a field destroyed while its tooltip is
+                // up never fires hoverend, so its container would otherwise linger and
+                // stack with the next one shown (gh 2133)
+                if (this._shown && this._shown !== container) {
+                    this.remove(this._shown);
+                }
+                this._shown = container;
                 this.hidden = false;
-                if (!appended) {
+                if (container.parent !== this) {
                     this.append(container);
-                    appended = true;
                 }
                 this._realign(align, horz, vert);
             });
@@ -200,11 +195,13 @@ class Tooltip extends Container {
 
         const hoverend = () => {
             defer().then(() => {
-                this.hidden = true;
-                if (appended) {
-                    this.remove(container);
-                    appended = false;
+                // a later hover may have taken the singleton over; leave that one alone
+                if (this._shown !== container) {
+                    return;
                 }
+                this.hidden = true;
+                this.remove(container);
+                this._shown = null;
             });
         };
 
@@ -217,13 +214,17 @@ class Tooltip extends Container {
 
         const arrow = document.createElement('div');
         arrow.classList.add('arrow', align);
+        if (arrowAlign) {
+            arrow.classList.add(`arrow-${arrowAlign}`);
+        }
         container.append(arrow);
 
         this._targets.set(target, {
             container,
             target,
             arrow,
-            events
+            events,
+            cancel: () => clearTimeout(timeout)
         });
 
         return this;
@@ -232,19 +233,24 @@ class Tooltip extends Container {
     /**
      * Detaches the tooltip from a target element.
      *
-     * @param {Element} target - The target element.
-     * @returns {Tooltip} The tooltip.
+     * @param target - The target element.
+     * @returns The tooltip.
      */
-    detach(target) {
+    detach(target: Element): Tooltip {
         const data = this._targets.get(target);
         if (!data) {
             return this;
         }
-        const { container, arrow, events }  = data;
+        const { container, arrow, events, cancel } = data;
 
-        events.forEach(evt => evt.unbind());
+        cancel();
+        events.forEach((evt: EventHandle) => evt.unbind());
         arrow.remove();
         this.remove(container);
+        if (this._shown === container) {
+            this._shown = null;
+            this.hidden = true;
+        }
         this._targets.delete(target);
 
         return this;

@@ -1,13 +1,27 @@
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
+    {
+        observer: 'projectSettings',
+        label: 'Asset Credentials',
+        path: 'withCredentials',
+        type: 'boolean',
+        reference: 'settings:project:withCredentials'
+    },
+    {
+        observer: 'projectSettings',
+        label: 'Max Concurrent Requests',
+        path: 'maxConcurrentRequests',
+        type: 'number',
+        reference: 'settings:project:maxConcurrentRequests',
+        args: {
+            min: 0,
+            precision: 0
+        }
+    },
     {
         observer: 'projectSettings',
         label: 'Asset Retries',
@@ -22,7 +36,7 @@ const ATTRIBUTES = [
 ];
 
 class NetworkSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'NETWORK';
         args.attributes = ATTRIBUTES;

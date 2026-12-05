@@ -1,4 +1,10 @@
-import { ThumbnailRenderer } from './thumbnail-renderer.ts';
+import type { EventHandle, Observer } from '@playcanvas/observer';
+import { Application, Color, Entity, GraphNode, JsonStandardMaterialParser, StandardMaterial } from 'playcanvas';
+
+import { ThumbnailRenderer } from './thumbnail-renderer';
+
+// Legacy engine constant (removed from engine exports)
+const SPECULAR_PHONG = 1;
 
 const PREFILTERED_CUBEMAP_PROPERTIES = [
     'prefilteredCubeMap128',
@@ -14,13 +20,13 @@ let sceneInitialized = false;
 
 function initializeScene() {
     // material parser
-    materialParser = new pc.JsonStandardMaterialParser();
+    materialParser = new JsonStandardMaterialParser();
 
     // material
-    material = new pc.StandardMaterial();
+    material = new StandardMaterial();
 
     // sphere
-    sphere = new pc.Entity();
+    sphere = new Entity();
     sphere.addComponent('model', {
         type: 'sphere',
         layers: []
@@ -28,7 +34,7 @@ function initializeScene() {
     sphere.model.material = material;
 
     // box
-    box = new pc.Entity();
+    box = new Entity();
     box.addComponent('model', {
         type: 'box',
         layers: []
@@ -37,7 +43,7 @@ function initializeScene() {
     box.model.material = material;
 
     // light
-    lightEntity = new pc.Entity();
+    lightEntity = new Entity();
     lightEntity.addComponent('light', {
         type: 'directional',
         layers: []
@@ -45,13 +51,13 @@ function initializeScene() {
     lightEntity.setLocalEulerAngles(45, 45, 0);
 
     // camera
-    cameraOrigin = new pc.GraphNode();
+    cameraOrigin = new GraphNode();
 
-    cameraEntity = new pc.Entity();
+    cameraEntity = new Entity();
     cameraEntity.addComponent('camera', {
         nearClip: 0.1,
         farClip: 32,
-        clearColor: new pc.Color(41 / 255, 53 / 255, 56 / 255, 0.0),
+        clearColor: new Color(41 / 255, 53 / 255, 56 / 255, 0.0),
         frustumCulling: false,
         layers: []
     });
@@ -59,7 +65,7 @@ function initializeScene() {
     cameraOrigin.addChild(cameraEntity);
 
     // All preview objects live under this root
-    previewRoot = new pc.Entity();
+    previewRoot = new Entity();
     previewRoot.enabled = true;
     previewRoot.addChild(box);
     previewRoot.addChild(sphere);
@@ -72,7 +78,35 @@ function initializeScene() {
 }
 
 class MaterialThumbnailRenderer extends ThumbnailRenderer {
-    constructor(asset, canvas, sceneSettings) {
+    _asset: Observer | null;
+
+    _canvas: HTMLCanvasElement | null;
+
+    _queueRenderHandler: () => void;
+
+    _watch: unknown;
+
+    _skyboxWatchHandle: unknown;
+
+    _queuedRender: boolean;
+
+    _rotationX: number;
+
+    _rotationY: number;
+
+    _model: 'sphere' | 'box';
+
+    _evtSceneSettingsSet: EventHandle | null;
+
+    _skybox: Observer | null;
+
+    _evtAddSkybox: EventHandle | null;
+
+    _evtChangeSkybox: EventHandle | null;
+
+    _frameRequest: number | null;
+
+    constructor(asset: Observer, canvas: HTMLCanvasElement, sceneSettings?: Observer) {
         super();
 
         this._asset = asset;
@@ -105,7 +139,7 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
         }
 
         if (sceneSettings) {
-            this._evtChangeSkybox = sceneSettings.on('render.skybox:set', (value) => {
+            this._evtChangeSkybox = sceneSettings.on('render.skybox:set', (value: number | null) => {
                 this._unwatchSkybox();
 
                 if (value) {
@@ -137,7 +171,7 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
         }
     }
 
-    _watchSkybox(id) {
+    _watchSkybox(id: number) {
         const asset = editor.call('assets:get', id);
         if (asset) {
             this._skybox = asset;
@@ -169,7 +203,10 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
         });
     }
 
-    render(rotationX = 0, rotationY = 0, model = 'sphere') {
+    render(rotationX?: number, rotationY?: number, model: 'sphere' | 'box' = 'sphere') {
+        rotationX = rotationX === undefined ? 0 : rotationX;
+        rotationY = rotationY === undefined ? 0 : rotationY;
+
         this._queuedRender = false;
 
         if (!this._asset) {
@@ -189,7 +226,7 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
             initializeScene();
         }
 
-        const app = pc.Application.getApplication();
+        const app = Application.getApplication();
         const layerComposition = this.layerComposition;
         const layer = this.layer;
 
@@ -228,9 +265,9 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
         // convert asset references to engine resources
 
         // first handle texture assets
-        for (let i = 0; i < pc.StandardMaterial.TEXTURE_PARAMETERS.length; i++) {
-            const name = pc.StandardMaterial.TEXTURE_PARAMETERS[i];
-            if (!migrated.hasOwnProperty(name) || !migrated[name]) {
+        for (let i = 0; i < StandardMaterial.TEXTURE_PARAMETERS.length; i++) {
+            const name = StandardMaterial.TEXTURE_PARAMETERS[i];
+            if (!Object.prototype.hasOwnProperty.call(migrated, name) || !migrated[name]) {
                 continue;
             }
 
@@ -246,9 +283,9 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
         }
 
         // then handle cubemap assets
-        for (let i = 0; i < pc.StandardMaterial.CUBEMAP_PARAMETERS.length; i++) {
-            const name = pc.StandardMaterial.CUBEMAP_PARAMETERS[i];
-            if (!migrated.hasOwnProperty(name) || !migrated[name]) {
+        for (let i = 0; i < StandardMaterial.CUBEMAP_PARAMETERS.length; i++) {
+            const name = StandardMaterial.CUBEMAP_PARAMETERS[i];
+            if (!Object.prototype.hasOwnProperty.call(migrated, name) || !migrated[name]) {
                 continue;
             }
 
@@ -265,7 +302,7 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
                     }
                 }
 
-                if (migrated.shadingModel === pc.SPECULAR_PHONG) {
+                if (migrated.shadingModel === SPECULAR_PHONG) {
                     // phong based - so ensure we load individual faces
                     engineAsset.loadFaces = true;
                     app.assets.load(engineAsset);
@@ -302,7 +339,11 @@ class MaterialThumbnailRenderer extends ThumbnailRenderer {
 
         // render to canvas
         const ctx = this._canvas.getContext('2d');
-        ctx.putImageData(new ImageData(rt.pixelsClamped, width, height), (this._canvas.width - width) / 2, (this._canvas.height - height) / 2);
+        ctx.putImageData(
+            new ImageData(rt.pixelsClamped, width, height),
+            (this._canvas.width - width) / 2,
+            (this._canvas.height - height) / 2
+        );
 
         layer.removeCamera(cameraEntity.camera);
         layer.removeLight(lightEntity.light);

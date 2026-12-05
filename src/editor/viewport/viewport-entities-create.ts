@@ -1,10 +1,14 @@
+import { Entity } from 'playcanvas';
+
+import type { EntityObserver } from '@/editor-api';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
 
     // entities indexes for parenting
-    const childIndex = { };
-    const entitiesIndex = { };
-    const unknowns = { };
+    const childIndex = {};
+    const entitiesIndex = {};
+    const unknowns = {};
 
     // queue for hierarchy resync
     let awaitingResyncHierarchy = false;
@@ -23,37 +27,33 @@ editor.once('load', () => {
         editor.call('viewport:render');
     };
 
-    const createEntity = function (obj) {
-        const entity = new pc.Entity();
+    const createEntity = function (obj: any): Entity {
+        const entity = new Entity();
 
         entitiesIndex[obj.get('resource_id')] = entity;
 
         entity.name = obj.get('name');
-        entity.setGuid(obj.get('resource_id'));
+        entity.guid = obj.get('resource_id');
         entity.setLocalPosition(obj.get('position.0'), obj.get('position.1'), obj.get('position.2'));
         entity.setLocalEulerAngles(obj.get('rotation.0'), obj.get('rotation.1'), obj.get('rotation.2'));
         entity.setLocalScale(obj.get('scale.0'), obj.get('scale.1'), obj.get('scale.2'));
-        entity._enabled = obj.has('enabled') ? obj.get('enabled') : true;
-
-        if (obj.has('labels')) {
-            obj.get('labels').forEach((label) => {
-                entity.addLabel(label);
-            });
-        }
+        const observerEnabled = obj.has('enabled') ? obj.get('enabled') : true;
+        const viewportHidden = editor.call('entities:visibility:isHidden', obj.get('resource_id'));
+        entity._enabled = observerEnabled && !viewportHidden;
 
         entity.template = obj.get('template');
 
         return entity;
     };
 
-    const insertChild = function (parent, node, index) {
+    const insertChild = function (parent: Entity, node: Entity, index: number): void {
         // try to insert the node at the right index
         for (let i = 0, len = parent._children.length; i < len; i++) {
             const child = parent._children[i];
-            if (child instanceof pc.Entity && childIndex[child.getGuid()]) {
+            if (child instanceof Entity && childIndex[child.guid]) {
                 // if our index is less than this child's index
                 // then put the item here
-                if (index < childIndex[child.getGuid()].index) {
+                if (index < childIndex[child.guid].index) {
                     parent.insertChild(node, i);
                     return;
                 }
@@ -64,13 +64,13 @@ editor.once('load', () => {
         parent.addChild(node);
     };
 
-    const processEntity = function (/** @type {EntityObserver} */ obj) {
+    const processEntity = function (obj: EntityObserver) {
         if (!app) {
             return null;
         } // webgl not available
 
         // create entity
-        const entity = obj.entity = createEntity(obj);
+        const entity = (obj.entity = createEntity(obj));
 
         const children = obj.get('children');
         for (let i = 0; i < children.length; i++) {
@@ -99,8 +99,7 @@ editor.once('load', () => {
         return entity;
     };
 
-    const processEntityComponents = function (entity, /** @type {EntityObserver} */ obj) {
-
+    const processEntityComponents = function (entity: Entity | null, obj: EntityObserver): void {
         if (!entity) {
             return;
         }
@@ -139,19 +138,46 @@ editor.once('load', () => {
         editor.emit('entities:add:entity', obj);
     };
 
+    // Pending entities awaiting component creation
+    // This batching ensures all entities are created before components are added,
+    // allowing GUID references (like rootBone) to resolve correctly
+    const pendingEntities: { entity: Entity; observer: EntityObserver }[] = [];
+    let awaitingComponentCreation = false;
+
+    const processPendingComponents = function () {
+        awaitingComponentCreation = false;
+
+        // Process all pending entities - add components now that all entities exist
+        for (const { entity, observer } of pendingEntities) {
+            processEntityComponents(entity, observer);
+        }
+        pendingEntities.length = 0;
+    };
+
     const createEntities = function () {
         // new entity created
-        editor.on('entities:add', (/** @type {EntityObserver} */ entityObserver) => {
+        editor.on('entities:add', (entityObserver: EntityObserver) => {
             const entity = processEntity(entityObserver);
-            processEntityComponents(entity, entityObserver);
+
+            // Queue entity for component creation
+            pendingEntities.push({ entity, observer: entityObserver });
+
+            // Defer component creation to allow batch entity creation
+            // This ensures all entities exist before components are added,
+            // which allows GUID references (e.g., rootBone) to resolve correctly
+            if (!awaitingComponentCreation) {
+                awaitingComponentCreation = true;
+                setTimeout(processPendingComponents, 0);
+            }
         });
 
         // clear entitiesIndex and childIndex
-        editor.on('entities:remove', (obj) => {
+        editor.on('entities:remove', (obj: any) => {
             delete entitiesIndex[obj.get('resource_id')];
             const children = obj.get('children');
             for (let i = 0; i < children.length; i++) {
-                delete childIndex[children[i]];
+                const child = children[i];
+                delete childIndex[child];
             }
         });
 

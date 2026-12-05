@@ -33,6 +33,11 @@
 //     });
 // };
 
+import type { Observer } from '@playcanvas/observer';
+
+import { createLog } from '@/common/sentry';
+
+const log = createLog('<PATH>');
 
 editor.once('load', () => {
     const documentsIndex = {};
@@ -42,13 +47,32 @@ editor.once('load', () => {
     // becomes available for example
     const queuedLoad = {};
 
+    // docs that sharedb is still tearing down, holding any load
+    // request that arrived during that - see 'documents:close'
+    const destroying = {};
+
     // the last document id the
     // user requested to focus
     let lastFocusedId = null;
 
     // Loads the editable document that corresponds to the specified asset id
-    const loadDocument = function (asset, importSubModules = true) {
+    const loadDocument = function (asset: Observer, importSubModules = true) {
         const id = asset.get('id').toString();
+
+        // already loading or loaded - re-subscribing an already loaded sharedb doc does not
+        // re-emit 'load', so a second entry would stay stuck loading and never focus
+        if (documentsIndex[id]) {
+            return;
+        }
+
+        // sharedb destroys a doc asynchronously, so loading it again now would be handed the
+        // old doc back instead of a fresh one. wait for the teardown to finish
+        if (destroying[id]) {
+            destroying[id].asset = asset;
+            destroying[id].importSubModules = importSubModules;
+            return;
+        }
+
         const uniqueId = asset.get('uniqueId').toString();
         const connection = editor.call('realtime:connection');
         const doc = connection.get('documents', uniqueId);
@@ -67,14 +91,18 @@ editor.once('load', () => {
         documentsIndex[id] = entry;
 
         // handle errors
-        doc.on('error', (err) => {
+        doc.on('error', (err: unknown) => {
             editor.emit('documents:error', id, err);
         });
 
         // ready to sync
         doc.on('load', () => {
-            // check if closed by the user
-            if (!documentsIndex[id]) {
+            if (!doc.type) {
+                return;
+            }
+
+            // check if closed by the user or superseded by a newer entry
+            if (documentsIndex[id] !== entry) {
                 return;
             }
 
@@ -89,7 +117,7 @@ editor.once('load', () => {
             }
 
             // check if it's dirty
-            editor.call('assets:contents:get', asset, (err, content) => {
+            editor.call('assets:contents:get', asset, (err: unknown, content: string) => {
                 // re-check if we haven't closed the file
                 if (!documentsIndex[id] || err) {
                     return;
@@ -98,13 +126,18 @@ editor.once('load', () => {
                 // If the asset is an ESM script, load its dependencies
                 if (importSubModules && asset.get('file.filename').endsWith('.mjs')) {
                     const importingAssetPath = editor.call('assets:virtualPath', asset);
+                    if (importingAssetPath) {
+                        // Return the immediate dependencies of the asset
+                        const deps = editor.call('utils:deps-from-string', content, importingAssetPath);
+                        const depsAsAsset = Array.from(deps)
+                            .map((path) => editor.call('assets:getByVirtualPath', path))
+                            .filter(Boolean);
 
-                    // Return the immediate dependencies of the asset
-                    const deps = editor.call('utils:deps-from-string', content, importingAssetPath);
-                    const depsAsAsset = Array.from(deps).map(path => editor.call('assets:getByVirtualPath', path));
-
-                    // And load them, ensuring that Monaco can resolve dependencies
-                    depsAsAsset.forEach(asset => loadDocument(asset, false));
+                        // And load them with their own imports, so Monaco can resolve the whole
+                        // chain (e.g. members inherited from a base class two levels up). Already
+                        // loaded documents return early, which also stops import cycles
+                        depsAsAsset.forEach((asset) => loadDocument(asset, true));
+                    }
                 }
 
                 const dirty = doc.data !== content;
@@ -113,7 +146,6 @@ editor.once('load', () => {
                     editor.emit('documents:dirty', id, dirty);
                 }
             });
-
         });
 
         // subscribe for realtime events
@@ -124,7 +156,7 @@ editor.once('load', () => {
 
     // Load document for the specified asset if not loaded already
     // and focus it
-    editor.on('select:asset', (asset) => {
+    editor.on('select:asset', (asset: Observer) => {
         if (asset.get('type') === 'folder') {
             return;
         }
@@ -134,7 +166,9 @@ editor.once('load', () => {
 
         // if already loaded just focus it
         if (documentsIndex[id]) {
-            editor.emit('documents:focus', id);
+            if (!documentsIndex[id].isLoading) {
+                editor.emit('documents:focus', id);
+            }
             return;
         }
 
@@ -158,21 +192,40 @@ editor.once('load', () => {
 
                 queuedLoad[asset.get('id')] = evtLoad;
             }
-
         }
     });
 
     // Unload document
-    editor.on('documents:close', (id) => {
+    editor.on('documents:close', (id: string) => {
         const entry = documentsIndex[id];
         if (entry) {
-            entry.doc.unsubscribe();
-            entry.doc.destroy();
             delete documentsIndex[id];
+
+            // sharedb defers the destroy until the unsubscribe completes, and hands the doc
+            // back to anything that asks for it in the meantime, so gate reloads until it is
+            // really gone
+            const pending: { asset?: Observer; importSubModules?: boolean } = {};
+            destroying[id] = pending;
+
+            entry.doc.unsubscribe();
+            entry.doc.destroy((err: unknown) => {
+                delete destroying[id];
+
+                if (err) {
+                    log.error(err);
+                }
+
+                if (pending.asset) {
+                    loadDocument(pending.asset, pending.importSubModules);
+                }
+            });
 
             // send close message to update whoisonline for document
             const connection = editor.call('realtime:connection');
             connection.socket.send(`close:document:${entry.uniqueId}`);
+        } else if (destroying[id]) {
+            // closed again before the teardown finished - drop the queued reload
+            delete destroying[id].asset;
         }
 
         // stop any queued load events
@@ -192,12 +245,12 @@ editor.once('load', () => {
     });
 
     // unload document if asset is removed
-    editor.on('assets:remove', (asset) => {
+    editor.on('assets:remove', (asset: Observer) => {
         editor.emit('documents:close', asset.get('id'));
     });
 
     // Document error
-    editor.on('documents:error', (id, err) => {
+    editor.on('documents:error', (id: string, err: unknown) => {
         log.error(err);
 
         const entry = documentsIndex[id];
@@ -207,17 +260,20 @@ editor.once('load', () => {
 
         entry.error = err;
         const asset = editor.call('assets:get', id);
-        editor.call('status:error', `Realtime error for document "${asset.get('name')}": ${err}. Please reload this document.`);
+        editor.call(
+            'status:error',
+            `Realtime error for document "${asset.get('name')}": ${err}. Please reload this document.`
+        );
     });
 
     // Check if document content differs from asset file contents
-    editor.method('documents:isDirty', (id) => {
+    editor.method('documents:isDirty', (id: string) => {
         const entry = documentsIndex[id];
         return entry ? entry.isDirty : false;
     });
 
     // Update dirty status
-    editor.on('documents:dirty', (id, dirty) => {
+    editor.on('documents:dirty', (id: string, dirty: boolean) => {
         const entry = documentsIndex[id];
         if (entry) {
             entry.isDirty = dirty;
@@ -225,7 +281,7 @@ editor.once('load', () => {
     });
 
     // Returns true if the document hasn't finished loading yet
-    editor.method('documents:isLoading', (id) => {
+    editor.method('documents:isLoading', (id: string) => {
         const entry = documentsIndex[id];
         return entry ? entry.isLoading : false;
     });
@@ -242,6 +298,18 @@ editor.once('load', () => {
 
     // handle reconnections
     editor.on('realtime:authenticated', () => {
+        // clear document errors so editor can exit read-only
+        let cleared = false;
+        for (const id in documentsIndex) {
+            if (documentsIndex[id].error) {
+                documentsIndex[id].error = null;
+                cleared = true;
+            }
+        }
+        if (cleared) {
+            editor.emit('documents:error:cleared');
+        }
+
         // resume docs
         for (const id in documentsIndex) {
             const doc = documentsIndex[id].doc;
@@ -275,12 +343,12 @@ editor.once('load', () => {
     });
 
     // get a sharejs document
-    editor.method('documents:get', (id) => {
+    editor.method('documents:get', (id: string) => {
         return documentsIndex[id] ? documentsIndex[id].doc : null;
     });
 
     // returns true if the document has an error
-    editor.method('documents:hasError', (id) => {
+    editor.method('documents:hasError', (id: string) => {
         return documentsIndex[id] && !!documentsIndex[id].error;
     });
 });

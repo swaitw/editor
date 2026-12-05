@@ -1,133 +1,161 @@
+import type { ObserverList } from '@playcanvas/observer';
 import { Label, Container, Button, BindingTwoWay, BindingElementToObservers } from '@playcanvas/pcui';
+import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from 'playcanvas';
 
-import { ComponentInspector } from './component.ts';
-import { CLASS_ERROR } from '../../../common/pcui/constants.ts';
-import { AssetInput } from '../../../common/pcui/element/element-asset-input.ts';
-import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from '../../../core/constants.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
+import { AssetInput } from '@/common/pcui/element/element-asset-input';
+import type { Assets, EntityObserver } from '@/editor-api';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { hasUv1 } from '../../assets/asset-flags';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Type',
-    path: 'components.model.type',
-    reference: 'model:type',
-    type: 'select',
-    args: {
-        type: 'string',
-        options: [{
-            v: 'asset', t: 'Asset'
-        }, {
-            v: 'box', t: 'Box'
-        }, {
-            v: 'capsule', t: 'Capsule'
-        }, {
-            v: 'sphere', t: 'Sphere'
-        }, {
-            v: 'cylinder', t: 'Cylinder'
-        }, {
-            v: 'cone', t: 'Cone'
-        }, {
-            v: 'plane', t: 'Plane'
-        }]
+import { hasCustomAabb } from './aabb-utils';
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
+
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Type',
+        path: 'components.model.type',
+        reference: 'model:type',
+        type: 'select',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'asset',
+                    t: 'Asset'
+                },
+                {
+                    v: 'box',
+                    t: 'Box'
+                },
+                {
+                    v: 'capsule',
+                    t: 'Capsule'
+                },
+                {
+                    v: 'sphere',
+                    t: 'Sphere'
+                },
+                {
+                    v: 'cylinder',
+                    t: 'Cylinder'
+                },
+                {
+                    v: 'cone',
+                    t: 'Cone'
+                },
+                {
+                    v: 'plane',
+                    t: 'Plane'
+                }
+            ]
+        }
+    },
+    {
+        label: 'Model',
+        path: 'components.model.asset',
+        reference: 'model:asset',
+        type: 'asset',
+        args: {
+            assetType: 'model'
+        }
+    },
+    {
+        label: 'Material',
+        path: 'components.model.materialAsset',
+        reference: 'model:materialAsset',
+        type: 'asset',
+        args: {
+            assetType: 'material'
+        }
+    },
+    {
+        label: 'Cast Shadows',
+        path: 'components.model.castShadows',
+        reference: 'model:castShadows',
+        type: 'boolean'
+    },
+    {
+        label: 'Cast Lightmap Shadows',
+        path: 'components.model.castShadowsLightmap',
+        reference: 'model:castShadowsLightmap',
+        type: 'boolean'
+    },
+    {
+        label: 'Receive Shadows',
+        path: 'components.model.receiveShadows',
+        reference: 'model:receiveShadows',
+        type: 'boolean'
+    },
+    {
+        label: 'Static',
+        path: 'components.model.isStatic',
+        reference: 'model:isStatic',
+        type: 'boolean'
+    },
+    {
+        label: 'Lightmapped',
+        path: 'components.model.lightmapped',
+        reference: 'model:lightmapped',
+        type: 'boolean'
+    },
+    {
+        label: 'Lightmap Size',
+        alias: 'components.model.lightmapSize',
+        type: 'label'
+    },
+    {
+        label: 'Lightmap Size Multiplier',
+        path: 'components.model.lightmapSizeMultiplier',
+        reference: 'model:lightmapSizeMultiplier',
+        type: 'number',
+        args: {
+            min: 0
+        }
+    },
+    {
+        label: 'Custom AABB',
+        alias: 'components.model.customAabb',
+        reference: 'model:customAabb',
+        type: 'boolean',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'AABB Center',
+        path: 'components.model.aabbCenter',
+        reference: 'model:aabbCenter',
+        type: 'vec3'
+    },
+    {
+        label: 'AABB Half Extents',
+        path: 'components.model.aabbHalfExtents',
+        reference: 'model:aabbHalfExtents',
+        type: 'vec3',
+        args: {
+            min: 0
+        }
+    },
+    {
+        label: 'Batch Group',
+        path: 'components.model.batchGroupId',
+        reference: 'model:batchGroupId',
+        type: 'batchgroup'
+    },
+    {
+        label: 'Layers',
+        path: 'components.model.layers',
+        reference: 'model:layers',
+        type: 'layers',
+        args: {
+            excludeLayers: [LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE]
+        }
     }
-}, {
-    label: 'Model',
-    path: 'components.model.asset',
-    reference: 'model:asset',
-    type: 'asset',
-    args: {
-        assetType: 'model'
-    }
-}, {
-    label: 'Material',
-    path: 'components.model.materialAsset',
-    reference: 'model:materialAsset',
-    type: 'asset',
-    args: {
-        assetType: 'material'
-    }
-}, {
-    label: 'Cast Shadows',
-    path: 'components.model.castShadows',
-    reference: 'model:castShadows',
-    type: 'boolean'
-}, {
-    label: 'Cast Lightmap Shadows',
-    path: 'components.model.castShadowsLightmap',
-    reference: 'model:castShadowsLightmap',
-    type: 'boolean'
-}, {
-    label: 'Receive Shadows',
-    path: 'components.model.receiveShadows',
-    reference: 'model:receiveShadows',
-    type: 'boolean'
-}, {
-    label: 'Static',
-    path: 'components.model.isStatic',
-    reference: 'model:isStatic',
-    type: 'boolean'
-}, {
-    label: 'Lightmapped',
-    path: 'components.model.lightmapped',
-    reference: 'model:lightmapped',
-    type: 'boolean'
-}, {
-    label: 'Lightmap Size',
-    alias: 'components.model.lightmapSize',
-    type: 'label'
-}, {
-    label: 'Lightmap Size Multiplier',
-    path: 'components.model.lightmapSizeMultiplier',
-    reference: 'model:lightmapSizeMultiplier',
-    type: 'number',
-    args: {
-        min: 0
-    }
-}, {
-    label: 'Custom AABB',
-    alias: 'components.model.customAabb',
-    reference: 'model:customAabb',
-    type: 'boolean',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'AABB Center',
-    path: 'components.model.aabbCenter',
-    reference: 'model:aabbCenter',
-    type: 'vec3'
-}, {
-    label: 'AABB Half Extents',
-    path: 'components.model.aabbHalfExtents',
-    reference: 'model:aabbHalfExtents',
-    type: 'vec3',
-    args: {
-        min: 0
-    }
-}, {
-    label: 'Batch Group',
-    path: 'components.model.batchGroupId',
-    reference: 'model:batchGroupId',
-    type: 'batchgroup'
-}, {
-    label: 'Layers',
-    path: 'components.model.layers',
-    reference: 'model:layers',
-    type: 'layers',
-    args: {
-        excludeLayers: [
-            LAYERID_DEPTH,
-            LAYERID_SKYBOX,
-            LAYERID_IMMEDIATE
-        ]
-    }
-}];
+];
 
 const CLASS_NOT_EVERYWHERE = 'model-component-inspector-mapping-not-everywhere';
 
@@ -136,7 +164,9 @@ const REGEX_MAPPING = /^components.model.mapping.(\d+)$/;
 // Custom binding for asset field so that when we change the asset we
 // reset the model's mapping
 class AssetElementToObserversBinding extends BindingElementToObservers {
-    constructor(assets, args) {
+    _assets: Assets;
+
+    constructor(assets: Assets, args: Record<string, unknown>) {
         super(args);
         this._assets = assets;
     }
@@ -152,7 +182,7 @@ class AssetElementToObserversBinding extends BindingElementToObservers {
     }
 
     // Override setValue to set additional fields
-    setValue(value) {
+    setValue(value: number | null) {
         if (this.applyingChange) {
             return;
         }
@@ -188,7 +218,7 @@ class AssetElementToObserversBinding extends BindingElementToObservers {
 
                 latest.set(path, prevEntry.value);
 
-                if (prevEntry.hasOwnProperty('mapping')) {
+                if (Object.prototype.hasOwnProperty.call(prevEntry, 'mapping')) {
                     latest.set('components.model.mapping', prevEntry.mapping);
                 }
 
@@ -226,7 +256,7 @@ class AssetElementToObserversBinding extends BindingElementToObservers {
                     const mapping = latest.get('components.model.mapping');
                     if (mapping) {
                         entry.mapping = mapping;
-                        latest.unset('components.model.mapping');
+                        latest.set('components.model.mapping', {});
                     }
                 }
 
@@ -244,7 +274,6 @@ class AssetElementToObserversBinding extends BindingElementToObservers {
                 redo: redo,
                 undo: undo
             });
-
         }
 
         redo();
@@ -254,11 +283,33 @@ class AssetElementToObserversBinding extends BindingElementToObservers {
 }
 
 class ModelComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _assets: ObserverList;
+
+    _labelUv1Missing: Label;
+
+    _containerButtons: Container;
+
+    _containerMappings: Container;
+
+    _mappingInspectors: Record<string, any> = {};
+
+    _suppressToggleFields = false;
+
+    _suppressAssetChange = false;
+
+    _suppressCustomAabb = false;
+
+    _rafRefreshMappings: number | null = null;
+
+    _dirtyMappings = new Set<string>();
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'model';
 
         super(args);
+
+        this.headerText += ' (LEGACY)';
 
         this._assets = args.assets;
 
@@ -310,12 +361,6 @@ class ModelComponentInspector extends ComponentInspector {
         });
         this.append(this._containerMappings);
 
-        this._mappingInspectors = {};
-
-        this._suppressToggleFields = false;
-        this._suppressAssetChange = false;
-        this._suppressCustomAabb = false;
-
         ['type', 'asset', 'lightmapped', 'lightmapSizeMultiplier', 'customAabb'].forEach((field) => {
             this._field(field).on('change', this._toggleFields.bind(this));
         });
@@ -330,10 +375,6 @@ class ModelComponentInspector extends ComponentInspector {
                 history: this._history
             })
         });
-    }
-
-    _field(name) {
-        return this._attributesInspector.getField(`components.model.${name}`);
     }
 
     _onClickAssetMaterials() {
@@ -377,12 +418,13 @@ class ModelComponentInspector extends ComponentInspector {
         return result;
     }
 
-    _getMeshInstanceName(index, entities) {
+    _getMeshInstanceName(index: number, entities: EntityObserver[]) {
         // get name of meshinstance from engine
         let meshInstanceName;
         for (let i = 0; i < entities.length; i++) {
-            if (entities[i].entity && entities[i].entity.model && entities[i].entity.model.meshInstances) {
-                const mi = entities[i].entity.model.meshInstances[index];
+            const entity = entities[i];
+            if (entity.entity && entity.entity.model && entity.entity.model.meshInstances) {
+                const mi = entity.entity.model.meshInstances[index];
                 if (mi) {
                     if (!meshInstanceName) {
                         meshInstanceName = mi.node.name;
@@ -399,7 +441,7 @@ class ModelComponentInspector extends ComponentInspector {
         return meshInstanceName;
     }
 
-    _createMappingInspector(key, entities) {
+    _createMappingInspector(key: string, entities: EntityObserver[]) {
         const index = parseInt(key, 10);
 
         if (this._mappingInspectors[key]) {
@@ -435,7 +477,7 @@ class ModelComponentInspector extends ComponentInspector {
                     }
 
                     const mapping = e.entity.model.mapping;
-                    if (!mapping || !mapping.hasOwnProperty(key)) {
+                    if (!mapping || !Object.prototype.hasOwnProperty.call(mapping, key)) {
                         return;
                     }
 
@@ -453,7 +495,7 @@ class ModelComponentInspector extends ComponentInspector {
                     }
 
                     const mapping = e.entity.model.mapping;
-                    if (!mapping || !mapping.hasOwnProperty(key)) {
+                    if (!mapping || !Object.prototype.hasOwnProperty.call(mapping, key)) {
                         return;
                     }
 
@@ -493,22 +535,19 @@ class ModelComponentInspector extends ComponentInspector {
 
         this._mappingInspectors[key] = container;
 
-        this._timeoutRefreshMappings = null;
-        this._dirtyMappings = {};
-
         return container;
     }
 
-    _refreshMappings(dirtyMappings) {
-        if (this._timeoutRefreshMappings) {
-            cancelAnimationFrame(this._timeoutRefreshMappings);
+    _refreshMappings(dirtyKeys?: Set<string>) {
+        if (this._rafRefreshMappings) {
+            cancelAnimationFrame(this._rafRefreshMappings);
         }
 
-        this._timeoutRefreshMappings = requestAnimationFrame(() => {
-            this._timeoutRefreshMappings = null;
+        this._rafRefreshMappings = requestAnimationFrame(() => {
+            this._rafRefreshMappings = null;
 
             const mappings = this._groupMappingsByKey();
-            dirtyMappings = dirtyMappings || mappings;
+            const keys = dirtyKeys ?? new Set(Object.keys(mappings));
 
             for (const key in this._mappingInspectors) {
                 if (!mappings[key]) {
@@ -520,12 +559,14 @@ class ModelComponentInspector extends ComponentInspector {
                 }
             }
 
-            for (const key in dirtyMappings) {
+            for (const key of keys) {
                 if (mappings[key]) {
                     // recreate dirty mappings
                     this._createMappingInspector(key, mappings[key]);
                 }
             }
+
+            this._dirtyMappings.clear();
         });
     }
 
@@ -537,7 +578,7 @@ class ModelComponentInspector extends ComponentInspector {
         this._suppressCustomAabb = true;
         this._suppressToggleFields = true;
 
-        const customAabbs = this._entities.map(e => e.has('components.model.aabbCenter'));
+        const customAabbs = this._entities.map((e) => hasCustomAabb(e, 'model'));
         this._field('customAabb').values = customAabbs;
 
         this._suppressCustomAabb = false;
@@ -555,11 +596,13 @@ class ModelComponentInspector extends ComponentInspector {
             let min = Infinity;
             let max = -Infinity;
             this._entities.forEach((e) => {
-                if (!e.get('components.model.lightmapped') ||
-                    !e.entity || !e.entity.model ||
-                    !e.entity.model.asset && e.entity.model.type === 'asset' ||
-                    e.entity.model.asset && !app.assets.get(e.entity.model.asset)) {
-
+                if (
+                    !e.get('components.model.lightmapped') ||
+                    !e.entity ||
+                    !e.entity.model ||
+                    (!e.entity.model.asset && e.entity.model.type === 'asset') ||
+                    (e.entity.model.asset && !app.assets.get(e.entity.model.asset))
+                ) {
                     return;
                 }
 
@@ -573,7 +616,7 @@ class ModelComponentInspector extends ComponentInspector {
             });
 
             if (min) {
-                value = (min !== max ? `${min} - ${max}` : min);
+                value = min !== max ? `${min} - ${max}` : min;
             }
         }
 
@@ -583,13 +626,10 @@ class ModelComponentInspector extends ComponentInspector {
     _isUv1Missing() {
         for (let i = 0; this._entities && i < this._entities.length; i++) {
             const e = this._entities[i];
-            if (e.has('components.model') &&
-                e.get('components.model.type') === 'asset') {
+            if (e.has('components.model') && e.get('components.model.type') === 'asset') {
                 const assetId = e.get('components.model.asset');
                 const asset = assetId && this._assets.get(assetId);
-                if (asset &&
-                    !asset.has('meta.attributes.texCoord1') &&
-                    !asset.has('meta.attributes.TEXCOORD_1')) {
+                if (asset && !hasUv1(asset)) {
                     return true;
                 }
             }
@@ -625,14 +665,15 @@ class ModelComponentInspector extends ComponentInspector {
         this._containerMappings.hidden = this._containerButtons.hidden;
 
         this._field('asset').hidden = this._field('type').value !== 'asset';
-        this._field('materialAsset').hidden = this._field('type').value === 'asset' || this._field('type').value === null;
+        this._field('materialAsset').hidden =
+            this._field('type').value === 'asset' || this._field('type').value === null;
 
         const customAabb = this._field('customAabb').value;
         this._field('aabbCenter').parent.hidden = !customAabb;
         this._field('aabbHalfExtents').parent.hidden = !customAabb;
     }
 
-    _onCustomAabbChange(value) {
+    _onCustomAabbChange(value: boolean) {
         if (!this._entities) {
             return;
         }
@@ -653,20 +694,20 @@ class ModelComponentInspector extends ComponentInspector {
                 const history = e.history.enabled;
                 e.history.enabled = false;
                 if (value) {
-                    if (!e.has('components.model.aabbCenter')) {
+                    if (!hasCustomAabb(e, 'model')) {
                         prev[e.get('resource_id')] = {};
                         e.set('components.model.aabbCenter', [0, 0, 0]);
                         e.set('components.model.aabbHalfExtents', [0.5, 0.5, 0.5]);
                     }
                 } else {
-                    if (e.has('components.model.aabbCenter')) {
+                    if (hasCustomAabb(e, 'model')) {
                         prev[e.get('resource_id')] = {
                             center: e.get('components.model.aabbCenter'),
                             halfExtents: e.get('components.model.aabbHalfExtents')
                         };
 
-                        e.unset('components.model.aabbCenter');
-                        e.unset('components.model.aabbHalfExtents');
+                        e.set('components.model.aabbCenter', null);
+                        e.set('components.model.aabbHalfExtents', null);
                     }
                 }
                 e.history.enabled = history;
@@ -690,13 +731,13 @@ class ModelComponentInspector extends ComponentInspector {
                 if (previous.center) {
                     e.set('components.model.aabbCenter', previous.center);
                 } else {
-                    e.unset('components.model.aabbCenter');
+                    e.set('components.model.aabbCenter', null);
                 }
 
                 if (previous.halfExtents) {
                     e.set('components.model.aabbHalfExtents', previous.halfExtents);
                 } else {
-                    e.unset('components.model.aabbHalfExtents');
+                    e.set('components.model.aabbHalfExtents', null);
                 }
                 e.history.enabled = history;
             });
@@ -713,14 +754,12 @@ class ModelComponentInspector extends ComponentInspector {
         }
     }
 
-    link(entities) {
-        super.link(entities);
-
+    link(entities: EntityObserver[]) {
         this._suppressToggleFields = true;
         this._suppressAssetChange = true;
         this._suppressCustomAabb = true;
 
-        this._attributesInspector.link(entities);
+        super.link(entities);
 
         const mappings = this._groupMappingsByKey();
         for (const key in mappings) {
@@ -730,37 +769,45 @@ class ModelComponentInspector extends ComponentInspector {
         const customAabbValues = [];
 
         entities.forEach((e) => {
-            this._entityEvents.push(e.on('*:set', (path) => {
-                const match = path.match(REGEX_MAPPING);
-                if (!match) {
-                    return;
-                }
+            this._entityEvents.push(
+                e.on('*:set', (path) => {
+                    const match = path.match(REGEX_MAPPING);
+                    if (!match) {
+                        return;
+                    }
 
-                this._dirtyMappings[match[1]] = true;
+                    this._dirtyMappings.add(match[1]);
 
-                this._refreshMappings(this._dirtyMappings);
-            }));
+                    this._refreshMappings(this._dirtyMappings);
+                })
+            );
 
-            this._entityEvents.push(e.on('*:unset', (path) => {
-                const match = path.match(REGEX_MAPPING);
-                if (!match) {
-                    return;
-                }
+            this._entityEvents.push(
+                e.on('*:unset', (path) => {
+                    const match = path.match(REGEX_MAPPING);
+                    if (!match) {
+                        return;
+                    }
 
-                this._dirtyMappings[match[1]] = true;
+                    this._dirtyMappings.add(match[1]);
 
-                this._refreshMappings(this._dirtyMappings);
-            }));
+                    this._refreshMappings(this._dirtyMappings);
+                })
+            );
 
-            this._entityEvents.push(e.on('components.model.mapping:set', () => {
-                this._refreshMappings();
-            }));
+            this._entityEvents.push(
+                e.on('components.model.mapping:set', () => {
+                    this._refreshMappings();
+                })
+            );
 
-            this._entityEvents.push(e.on('components.model.mapping:unset', () => {
-                this._refreshMappings();
-            }));
+            this._entityEvents.push(
+                e.on('components.model.mapping:unset', () => {
+                    this._refreshMappings();
+                })
+            );
 
-            customAabbValues.push(e.has('components.model.aabbCenter'));
+            customAabbValues.push(hasCustomAabb(e, 'model'));
 
             this._entityEvents.push(e.on('components.model.aabbCenter:set', this._refreshCustomAabb.bind(this)));
             this._entityEvents.push(e.on('components.model.aabbCenter:unset', this._refreshCustomAabb.bind(this)));
@@ -777,15 +824,14 @@ class ModelComponentInspector extends ComponentInspector {
 
     unlink() {
         super.unlink();
-        this._attributesInspector.unlink();
         this._containerMappings.clear();
         this._mappingInspectors = {};
 
-        if (this._timeoutRefreshMappings) {
-            cancelAnimationFrame(this._timeoutRefreshMappings);
-            this._timeoutRefreshMappings = null;
+        if (this._rafRefreshMappings) {
+            cancelAnimationFrame(this._rafRefreshMappings);
+            this._rafRefreshMappings = null;
         }
-        this._dirtyMappings = {};
+        this._dirtyMappings.clear();
     }
 }
 

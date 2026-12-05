@@ -1,23 +1,54 @@
 editor.once('load', () => {
+    // Resolves a picked node (which may be an icon entity) to its entity observer
+    const resolveEntityFromNode = (node) => {
+        // Handle icon entities
+        let targetNode = node;
+        if (node._icon || (node.__editor && node._getEntity)) {
+            targetNode = node._getEntity();
+            if (!targetNode) {
+                return null;
+            }
+        }
+
+        return editor.call('entities:get', targetNode.guid) || null;
+    };
+
     editor.on('viewport:pick:clear', () => {
         if (!editor.call('hotkey:ctrl')) {
             editor.call('selector:clear');
         }
     });
 
-    editor.on('viewport:pick:node', (node, picked) => {
-        // icon
-        if (node._icon || (node.__editor && node._getEntity)) {
-            node = node._getEntity();
-            if (!node) {
-                return;
+    // Handle rectangle selection
+    editor.on('viewport:pick:rect:nodes', (nodes) => {
+        // Convert pc.Entity nodes to entity observers
+        const entities = [];
+
+        for (const node of nodes) {
+            const entity = resolveEntityFromNode(node);
+            if (entity) {
+                entities.push(entity);
             }
         }
 
-        // get entity
-        const entity = editor.call('entities:get', node.getGuid());
+        if (entities.length > 0) {
+            // Rectangle select replaces current selection
+            editor.call('selector:set', 'entity', entities);
+        } else {
+            // No entities selected, clear selection
+            editor.call('selector:clear');
+        }
+    });
+
+    editor.on('viewport:pick:node', (node, picked) => {
+        const entity = resolveEntityFromNode(node);
         if (!entity) {
             return;
+        }
+
+        // Resolve the actual node for model component checks below
+        if (node._icon || (node.__editor && node._getEntity)) {
+            node = node._getEntity();
         }
 
         // get selector data
@@ -33,7 +64,6 @@ editor.once('load', () => {
 
                 let stop = false;
                 meshInstances.forEach((instance, i) => {
-
                     if (stop) {
                         return;
                     }
@@ -62,7 +92,9 @@ editor.once('load', () => {
 
                     // highlight selected node
                     setTimeout(() => {
-                        const node = editor.call('attributes.rootPanel').dom.querySelector(`.pcui-asset-input.node-${index}`);
+                        const node = editor
+                            .call('attributes.rootPanel')
+                            .dom.querySelector(`.pcui-asset-input.node-${index}`);
                         if (node) {
                             node.classList.add('active');
                         }
@@ -70,6 +102,22 @@ editor.once('load', () => {
 
                     stop = true;
                 });
+            } else if (node.render && node.render.type === 'asset') {
+                // point at the clicked part's material slot in the render inspector
+                const index = node.render.meshInstances.findIndex(
+                    (instance) => instance === picked || instance === picked._staticSource
+                );
+                if (index !== -1) {
+                    const root = editor.call('attributes.rootPanel').dom;
+                    root.querySelectorAll('.pcui-asset-input[data-mesh-instance].active').forEach((el: Element) => {
+                        el.classList.remove('active');
+                    });
+                    const slot = root.querySelector(`.pcui-asset-input[data-mesh-instance="${index}"]`);
+                    if (slot) {
+                        slot.classList.add('active');
+                        slot.scrollIntoView({ block: 'nearest' });
+                    }
+                }
             }
         } else {
             // select entity

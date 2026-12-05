@@ -1,16 +1,26 @@
-import { Asset, Entity } from '@playcanvas/editor-api';
 import { ObserverList } from '@playcanvas/observer';
+import type { Observer } from '@playcanvas/observer';
+
+import { Asset, Entity } from '@/editor-api';
+
+type SelectorList = ObserverList & {
+    type: string | null;
+};
+
+type SelectableObserver = Observer & {
+    apiEntity?: Entity;
+    apiAsset?: Asset;
+};
 
 editor.once('load', () => {
     const selection = editor.api.globals.selection;
     let enabled = true;
-    const selector = new ObserverList();
+    const selector = new ObserverList() as SelectorList;
     selector.type = null;
 
+    const index = {};
 
-    const index = { };
-
-    const keyByType = function (type) {
+    const keyByType = function (type: string) {
         switch (type) {
             case 'entity':
                 return 'resource_id';
@@ -20,24 +30,24 @@ editor.once('load', () => {
         return null;
     };
 
-    const setIndex = function (type, item) {
+    const setIndex = function (type: string, item: Observer) {
         const key = keyByType(type);
         if (!key) {
             return;
         }
 
         if (!index[type]) {
-            index[type] = { };
+            index[type] = {};
         }
 
-        index[type][item.get[key]] = item.once('destroy', () => {
+        index[type][item.get(key)] = item.once('destroy', () => {
             const state = editor.call('selector:history');
             if (state) {
                 editor.call('selector:history', false);
             }
 
             selector.remove(item);
-            delete index[type][item.get[key]];
+            delete index[type][item.get(key)];
 
             if (state) {
                 editor.call('selector:history', true);
@@ -45,7 +55,7 @@ editor.once('load', () => {
         });
     };
 
-    const removeIndex = function (type, item) {
+    const removeIndex = function (type: string, item: Observer) {
         if (!index[type]) {
             return;
         }
@@ -55,7 +65,7 @@ editor.once('load', () => {
             return;
         }
 
-        const ind = index[type][item.get[key]];
+        const ind = index[type][item.get(key)];
         if (!ind) {
             return;
         }
@@ -70,7 +80,7 @@ editor.once('load', () => {
     };
 
     // adding
-    selector.on('add', function (item) {
+    selector.on('add', function (this: typeof selector, item: Observer) {
         // add index
         setIndex(this.type, item);
 
@@ -82,20 +92,24 @@ editor.once('load', () => {
         }
     });
 
-    selection.on('add', (/** @type {Asset | Entity} */ item) => {
+    selection.on('add', (item: Asset | Entity) => {
         editor.emit('selector:add', item.observer, item instanceof Entity ? 'entity' : 'asset');
     });
 
-    selection.on('remove', (/** @type {Asset | Entity} */ item) => {
+    selection.on('remove', (item: Asset | Entity) => {
         editor.emit('selector:remove', item.observer, item instanceof Entity ? 'entity' : 'asset');
     });
 
-    selection.on('change', (/** @type {(Asset | Entity)[]} */ items) => {
-        editor.emit('selector:change', items[0] instanceof Entity ? 'entity' : 'asset', items.map(item => item.observer));
+    selection.on('change', (items: (Asset | Entity)[]) => {
+        editor.emit(
+            'selector:change',
+            items[0] instanceof Entity ? 'entity' : 'asset',
+            items.map((item) => item.observer)
+        );
     });
 
     // removing
-    selector.on('remove', function (item) {
+    selector.on('remove', function (this: typeof selector, item: Observer) {
         editor.emit('selector:remove', item, this.type);
 
         // remove index
@@ -111,9 +125,8 @@ editor.once('load', () => {
         }
     });
 
-
     // selecting item (toggle)
-    editor.method('selector:toggle', (type, item) => {
+    editor.method('selector:toggle', (type: string, item: SelectableObserver) => {
         if (item.apiEntity) {
             selection.toggle(item.apiEntity);
             return;
@@ -140,15 +153,14 @@ editor.once('load', () => {
         }
     });
 
-
     // selecting list of items
-    editor.method('selector:set', (type, items) => {
+    editor.method('selector:set', (type: string, items: SelectableObserver[]) => {
         if (type === 'entity') {
-            selection.set(items.map(item => item.apiEntity));
+            selection.set(items.map((item) => item.apiEntity));
             return;
         }
         if (type === 'asset') {
-            selection.set(items.map(item => item.apiAsset));
+            selection.set(items.map((item) => item.apiAsset));
             return;
         }
 
@@ -167,21 +179,23 @@ editor.once('load', () => {
         selector.type = type;
 
         // remove
-        selector.find((item) => {
-            return items.indexOf(item) === -1;
-        }).forEach((item) => {
-            selector.remove(item);
-        });
+        selector
+            .find((item) => {
+                return items.indexOf(item) === -1;
+            })
+            .forEach((item) => {
+                selector.remove(item);
+            });
 
         // add
         for (let i = 0; i < items.length; i++) {
-            selector.add(items[i]);
+            const item = items[i];
+            selector.add(item);
         }
     });
 
-
     // selecting item
-    editor.method('selector:add', (type, item) => {
+    editor.method('selector:add', (type: string, item: SelectableObserver) => {
         if (item.apiEntity) {
             selection.add(item.apiEntity);
             return;
@@ -208,9 +222,8 @@ editor.once('load', () => {
         selector.add(item);
     });
 
-
     // deselecting item
-    editor.method('selector:remove', (item) => {
+    editor.method('selector:remove', (item: SelectableObserver) => {
         if (item.apiEntity) {
             selection.remove(item.apiEntity);
             return;
@@ -232,9 +245,8 @@ editor.once('load', () => {
         selector.remove(item);
     });
 
-
     // deselecting
-    editor.method('selector:clear', (item) => {
+    editor.method('selector:clear', () => {
         selection.clear();
 
         if (!enabled) {
@@ -243,7 +255,6 @@ editor.once('load', () => {
 
         selector.clear();
     });
-
 
     // return select type
     editor.method('selector:type', () => {
@@ -257,28 +268,25 @@ editor.once('load', () => {
         return selector.type;
     });
 
-
     // return selected count
     editor.method('selector:count', () => {
         return selection.count || selector.length;
     });
 
-
     // return selected items
     editor.method('selector:items', () => {
         if (selection.count) {
-            return selection.items.map(item => item.observer);
+            return selection.items.map((item) => item.observer);
         }
         return selector.array();
     });
 
     // return if it has item
-    editor.method('selector:has', (item) => {
+    editor.method('selector:has', (item: SelectableObserver) => {
         return selection.has(item.apiEntity) || selection.has(item.apiAsset) || selector.has(item);
     });
 
-
-    editor.method('selector:enabled', (state) => {
+    editor.method('selector:enabled', (state: boolean) => {
         selection.enabled = state;
         enabled = state;
     });

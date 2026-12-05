@@ -6,16 +6,19 @@ editor.on('start', () => {
 
     messenger.connect(config.url.messenger.ws);
 
-    messenger.on('connect', () => {
+    messenger.on('connected', () => {
         editor.emit('messenger:connected');
     });
 
-    messenger.on('message', (name, data) => {
+    messenger.on('cannotConnect', () => {
+        editor.emit('messenger:cannotConnect');
+    });
+
+    messenger.on('message', (name: string, data: unknown) => {
         editor.emit(`messenger:${name}`, data);
     });
 
     editor.method('messenger:isConnected', () => {
         return messenger.isConnected;
     });
-
 });

@@ -1,32 +1,81 @@
-import { Element, Container, LabelGroup, Panel, Button, ArrayInput, BindingTwoWay } from '@playcanvas/pcui';
+import type { Observer, ObserverList } from '@playcanvas/observer';
+import { Element, Container, LabelGroup, Panel, Button, ArrayInput, BindingTwoWay, Label } from '@playcanvas/pcui';
+import type { IBindable, ContainerArgs } from '@playcanvas/pcui';
 
-import { AssetInput } from '../../common/pcui/element/element-asset-input.ts';
-import { tooltip, tooltipRefItem } from '../../common/tooltips.ts';
-import { LegacyTooltip } from '../../common/ui/tooltip.ts';
-import '../storage/clipboard-context-menu.ts';
+import { AssetInput } from '@/common/pcui/element/element-asset-input';
+import { createLog } from '@/common/sentry';
+import { tooltip, tooltipRefItem, TooltipHandle } from '@/common/tooltips';
+import type { History } from '@/editor-api';
 
-const isEnabledAttribute = ({ label, type }) => label === 'enabled' && type === 'boolean';
+import '../storage/clipboard-context-menu';
+import type { TemplateOverrideInspector } from '../templates/templates-override-inspector.js';
 
-/**
- * @import { Attribute } from './attribute.type.d.ts'
- * @import { Tooltip } from '../../common/pcui/element/element-tooltip.js'
- * @import { TemplateOverrideInspector } from '../templates/templates-override-inspector.js'
- */
+import type { Attribute, Divider } from './attribute.type.d';
+
+const log = createLog('<PATH>');
+
+type AttributesInspectorArgs = {
+    history?: History;
+    assets?: ObserverList;
+    entities?: ObserverList;
+    settings?: Observer;
+    projectSettings?: Observer;
+    userSettings?: Observer;
+    sceneSettings?: Observer;
+    sessionSettings?: Observer;
+    attributes?: (Attribute | Divider)[];
+    templateOverridesInspector?: TemplateOverrideInspector;
+    _skipEnabledInBody?: boolean;
+} & ContainerArgs;
+
+const isEnabledAttribute = ({ label, type }: { label?: string; type?: string }) =>
+    label === 'enabled' && type === 'boolean';
 
 const CLASS_ROOT = 'pcui-inspector';
 
+let tooltipCopy: TooltipHandle | null = null;
+let tooltipPaste: TooltipHandle | null = null;
+
 class AttributesInspector extends Container {
-    /**
-     * @type {TemplateOverrideInspector}
-     */
-    _templateOverridesInspector;
+    private _observers: Observer[] | null;
 
-    _clipboardTypes: Set<string> | null;
+    private _history: History | undefined;
 
-    constructor(args) {
-        args = Object.assign({
-            flex: true
-        }, args);
+    private _assets: ObserverList | undefined;
+
+    private _entities: ObserverList | undefined;
+
+    private _settings: Observer | undefined;
+
+    private _projectSettings: Observer | undefined;
+
+    private _userSettings: Observer | undefined;
+
+    private _sceneSettings: Observer | undefined;
+
+    private _sessionSettings: Observer | undefined;
+
+    protected _fields: Record<string, Element & IBindable>;
+
+    private _fieldAttributes: Record<string, Attribute>;
+
+    private _templateOverridesInspector: TemplateOverrideInspector | undefined;
+
+    private _clipboardTypes: Set<string> | null;
+
+    private _skipEnabledInBody: boolean;
+
+    private _suspendChangeEvt: boolean;
+
+    private _onAttributeChangeHandler: () => void;
+
+    constructor(args: AttributesInspectorArgs = {}) {
+        args = Object.assign(
+            {
+                flex: true
+            },
+            args
+        );
 
         super(args);
 
@@ -48,22 +97,20 @@ class AttributesInspector extends Container {
 
         this._templateOverridesInspector = args.templateOverridesInspector;
 
+        this._skipEnabledInBody = args._skipEnabledInBody || false;
+
         this._suspendChangeEvt = false;
         this._onAttributeChangeHandler = this._onAttributeChange.bind(this);
 
         this._clipboardTypes = editor.call('clipboard:types') ?? null;
 
         // entity attributes
-        args.attributes.forEach((attr) => {
+        (args.attributes ?? []).forEach((attr) => {
             this.addAttribute(attr);
         });
     }
 
-    /**
-     * @param {Attribute} attr - Attribute data
-     * @returns {string | null} - Key for the field
-     */
-    _getFieldKey(attr) {
+    private _getFieldKey(attr: Attribute): string | null {
         if (attr.path) {
             return attr.path;
         }
@@ -77,7 +124,7 @@ class AttributesInspector extends Container {
         return null;
     }
 
-    _createTooltipGroup(target, tooltipData) {
+    private _createTooltipGroup(target: LabelGroup | AssetInput | Element, tooltipData?: { warnings?: string[] }) {
         let actualTarget = target;
         if (target instanceof LabelGroup) {
             actualTarget = target.label;
@@ -88,22 +135,38 @@ class AttributesInspector extends Container {
         const group = new Container({
             class: 'tooltip-group'
         });
-        tooltip().attach({
-            container: group,
-            target: actualTarget,
-            horzAlignEl: this
-        });
 
+        // Only attach tooltip if tooltip data is provided
         if (tooltipData) {
-            group.append(tooltipRefItem({
+            tooltip().attach({
+                container: group,
+                target: actualTarget,
+                horzAlignEl: this
+            });
+
+            const tooltipItem = tooltipRefItem({
                 reference: tooltipData
-            }));
+            });
+
+            // Optional warnings section (if provided by caller)
+            if (tooltipData?.warnings && tooltipData.warnings.length > 0) {
+                tooltipData.warnings.forEach((warningText: string) => {
+                    tooltipItem.append(
+                        new Label({
+                            class: ['warning-item', 'script-asset-inspector-warning'],
+                            text: warningText
+                        })
+                    );
+                });
+            }
+
+            group.append(tooltipItem);
         }
 
         return group;
     }
 
-    _onAttributeChange() {
+    private _onAttributeChange() {
         if (!this._suspendChangeEvt && this._events.change) {
             this.emit('change', this.value);
         }
@@ -111,20 +174,70 @@ class AttributesInspector extends Container {
 
     /**
      * Creates a field for the given attribute
-     * @param {Attribute} attr - The attribute data
-     * @returns {Element} - The created field
+     * @param attr - The attribute data
+     * @returns The created field
      */
-    createFieldForAttribute(attr) {
-        const fieldArgs = Object.assign({
-            binding: new BindingTwoWay({
-                history: this._history
-            }),
-            assets: this._assets,
-            entities: this._entities,
-            projectSettings: this._projectSettings
-        }, attr.args);
+    createFieldForAttribute(attr: Attribute): Element {
+        const fieldArgs = Object.assign(
+            {
+                binding: new BindingTwoWay({
+                    history: this._history
+                }),
+                assets: this._assets,
+                entities: this._entities,
+                projectSettings: this._projectSettings
+            },
+            attr.args
+        );
 
         const field = Element.create(attr.type, fieldArgs);
+
+        // pcui can display a clamped value without changing the observer
+        if (attr.type === 'number' || attr.type === 'slider') {
+            let edited = false;
+            const edit = (evt: Event) => {
+                if (evt.type === 'input') {
+                    edited = true;
+                } else if (evt instanceof KeyboardEvent && evt.key === 'Escape') {
+                    edited = false;
+                }
+            };
+            const commit = (evt: Event) => {
+                if (evt instanceof KeyboardEvent && evt.key !== 'Enter') {
+                    return;
+                }
+                if (evt.type === 'focusout' && !edited) {
+                    return;
+                }
+                edited = false;
+                const { binding, value } = field;
+                if (!field.enabled || field.readOnly || !binding || !Number.isFinite(value)) {
+                    return;
+                }
+                if (
+                    binding.observers.some(
+                        (observer, i) => observer.get(binding.paths[i] ?? binding.paths[0]) !== value
+                    )
+                ) {
+                    binding.setValue(value);
+                }
+            };
+            // pcui clears field.dom before emitting destroy, so keep the node
+            const dom = field.dom;
+            dom.addEventListener('input', edit);
+            dom.addEventListener('keydown', edit, true);
+            dom.addEventListener('change', commit);
+            dom.addEventListener('keydown', commit);
+            dom.addEventListener('focusout', commit);
+            field.once('destroy', () => {
+                dom.removeEventListener('input', edit);
+                dom.removeEventListener('keydown', edit, true);
+                dom.removeEventListener('change', commit);
+                dom.removeEventListener('keydown', commit);
+                dom.removeEventListener('focusout', commit);
+            });
+        }
+
         let evtChange = field.on('change', this._onAttributeChangeHandler);
         field.once('destroy', () => {
             if (!evtChange) {
@@ -141,6 +254,7 @@ class AttributesInspector extends Container {
                 // once the field is parented
                 field.once('parent', (parent) => {
                     let target = field;
+                    const options = attr?.args?.options ?? null;
 
                     // if part of a label group, provide copying for the whole element
                     if (parent instanceof LabelGroup) {
@@ -159,16 +273,17 @@ class AttributesInspector extends Container {
                     if (type === 'slider') {
                         type = 'number';
                     }
+                    if (type === 'shadow-cascade-mask') {
+                        type = 'number';
+                    }
                     if ((type === 'asset' || type === 'array:asset') && attr.args?.assetType) {
                         type += `:${attr.args.assetType}`;
                     }
 
                     // try to bring context menu
-                    const onContextMenu = (evt) => {
+                    const onContextMenu = (evt: MouseEvent) => {
                         // do not interfere with inputs and buttons
-                        if (evt.target.tagName === 'BUTTON' ||
-                            evt.target.tagName === 'INPUT') {
-
+                        if (evt.target.tagName === 'BUTTON' || evt.target.tagName === 'INPUT') {
                             return;
                         }
 
@@ -177,7 +292,16 @@ class AttributesInspector extends Container {
                         evt.preventDefault();
 
                         // call context menu
-                        editor.call('clipboard:contextmenu:open', evt.clientX + 1, evt.clientY, attr.path, type, target.dom);
+                        editor.call(
+                            'clipboard:contextmenu:open',
+                            evt.clientX + 1,
+                            evt.clientY,
+                            attr.path,
+                            type,
+                            options,
+                            target.dom,
+                            field.enabled
+                        );
                     };
 
                     let element = target.dom;
@@ -189,19 +313,20 @@ class AttributesInspector extends Container {
                         element = null;
                     });
 
-                    if (((target instanceof LabelGroup) || (target instanceof AssetInput)) && type !== 'label') {
-                        target.label.dom.style.position = 'relative';
+                    if ((target instanceof LabelGroup || target instanceof AssetInput) && type !== 'label') {
+                        target.label.style.position = 'relative';
 
                         // paste button
                         const btnPaste = new Button({
                             icon: 'E353',
                             enabled: false,
+                            tabIndex: -1,
                             class: 'pcui-clipboard-button'
                         });
                         target.label.dom.appendChild(btnPaste.dom);
 
                         btnPaste.on('click', () => {
-                            const pasted = editor.call('clipboard:paste', attr.path, type);
+                            const pasted = editor.call('clipboard:paste', attr.path, type, options);
                             if (pasted) {
                                 editor.call('clipboard:flashElement', target.dom);
                             }
@@ -211,6 +336,7 @@ class AttributesInspector extends Container {
                         const btnCopy = new Button({
                             icon: 'E126',
                             enabled: false,
+                            tabIndex: -1,
                             class: ['pcui-clipboard-button', 'pcui-clipboard-button-copy']
                         });
                         target.label.dom.appendChild(btnCopy.dom);
@@ -223,26 +349,31 @@ class AttributesInspector extends Container {
                                 btnPaste.enabled = false;
                             } else {
                                 // toggle paste button
-                                btnPaste.enabled = editor.call('clipboard:validPaste', attr.path, type);
+                                btnPaste.enabled =
+                                    field.enabled && editor.call('clipboard:validPaste', attr.path, type, options);
                                 editor.call('clipboard:flashElement', target.dom);
                             }
                         });
 
                         // tooltip on hover for copy
-                        const tooltipCopy = LegacyTooltip.attach({
-                            target: btnCopy.dom,
-                            text: 'Copy',
-                            align: 'bottom',
-                            root: editor.call('layout.root')
-                        });
+                        if (!tooltipCopy) {
+                            tooltipCopy = TooltipHandle.make({
+                                text: 'Copy',
+                                align: 'bottom',
+                                class: 'pcui-tooltip-clipboard',
+                                root: editor.call('layout.root')
+                            });
+                        }
 
                         // tooltip on hover for paste
-                        const tooltipPaste = LegacyTooltip.attach({
-                            target: btnPaste.dom,
-                            text: 'Paste',
-                            align: 'bottom',
-                            root: editor.call('layout.root')
-                        });
+                        if (!tooltipPaste) {
+                            tooltipPaste = TooltipHandle.make({
+                                text: 'Paste',
+                                align: 'bottom',
+                                class: 'pcui-tooltip-clipboard',
+                                root: editor.call('layout.root')
+                            });
+                        }
 
                         // enabled/disable buttons when hovering on field
                         target.on('hover', () => {
@@ -254,12 +385,19 @@ class AttributesInspector extends Container {
                                 btnCopy.hidden = false;
                                 btnPaste.hidden = false;
                                 btnCopy.enabled = true;
-                                btnPaste.enabled = editor.call('clipboard:validPaste', attr.path, type);
+                                btnPaste.enabled =
+                                    field.enabled && editor.call('clipboard:validPaste', attr.path, type, options);
+
+                                tooltipCopy.attach(btnCopy.dom);
+                                tooltipPaste.attach(btnPaste.dom);
 
                                 const humanReadableType = editor.call('clipboard:typeToHuman', type);
                                 tooltipCopy.text = `Copy ${humanReadableType}`;
 
-                                const clipboardType = editor.call('clipboard:typeToHuman', editor.call('clipboard:type'));
+                                const clipboardType = editor.call(
+                                    'clipboard:typeToHuman',
+                                    editor.call('clipboard:type')
+                                );
                                 tooltipPaste.text = `Paste${clipboardType ? ` ${clipboardType}` : ''}`;
                                 tooltipPaste.innerElement.classList.toggle('pcui-tooltip-disabled', !btnPaste.enabled);
                             }
@@ -294,32 +432,35 @@ class AttributesInspector extends Container {
     }
 
     /**
-     * @param {Attribute} attr - Attribute data
-     * @param {*} [index] - Index to insert the attribute at
+     * @param attr - Attribute data
+     * @param index - Index to insert the attribute at
      */
-    addAttribute(attr, index) {
+    addAttribute(attr: Attribute | Divider, index?: number) {
         try {
-
-            // If the attribute is a boolean and has an 'enabled' sub-attribute, add a toggle field to the header
+            // If the attribute has an 'enabled' boolean sub-attribute, promote it to the panel header as a toggle
             const enabledSubAttribute = attr.args?.attributes?.find(isEnabledAttribute);
+
+            if (enabledSubAttribute) {
+                attr = { ...attr, args: { ...attr.args, _skipEnabledInBody: true } };
+            }
 
             const field = this.createFieldForAttribute(attr);
 
-            /**
-             * @type {Container}
-             */
-            let tooltipGroup;
+            let tooltipGroup: Container;
 
             if (attr.type !== 'asset' && attr.type !== 'json' && attr.type !== 'array:json') {
                 if (attr.label) {
                     const labelGroup = new LabelGroup({
                         text: attr.label,
                         field: field,
-                        labelAlignTop: attr.type === 'assets' || attr.type.startsWith('array') || attr.type === 'layers' || attr.type === 'json'
+                        labelAlignTop:
+                            attr.type === 'assets' ||
+                            attr.type.startsWith('array') ||
+                            attr.type === 'layers' ||
+                            attr.type === 'json'
                     });
 
-                    // If the attribute is a boolean named 'enabled' it will be added as as toggle field to the header, so we ignore it here
-                    if (!isEnabledAttribute(attr)) {
+                    if (!(isEnabledAttribute(attr) && this._skipEnabledInBody)) {
                         this.append(labelGroup);
                         if (index >= 0) {
                             this.move(labelGroup, index);
@@ -333,6 +474,10 @@ class AttributesInspector extends Container {
                         tooltipData = attr.tooltip;
                     }
 
+                    // If attribute has warnings, add yellow styling with icon
+                    if (attr.warning) {
+                        labelGroup.class.add('script-asset-inspector-attribute-warning');
+                    }
                     tooltipGroup = this._createTooltipGroup(labelGroup, tooltipData);
                 } else {
                     this.append(field);
@@ -342,6 +487,9 @@ class AttributesInspector extends Container {
                 }
             } else if (attr.type === 'asset') {
                 field.text = attr.label;
+                if (attr.warning) {
+                    field.class.add('script-asset-inspector-attribute-warning');
+                }
                 this.append(field);
                 if (index >= 0) {
                     this.move(field, index);
@@ -360,6 +508,10 @@ class AttributesInspector extends Container {
                     collapsible: true,
                     flex: true
                 });
+
+                if (attr.warning && panel.header) {
+                    panel.header.class.add('script-asset-inspector-attribute-warning');
+                }
 
                 panel.append(field);
 
@@ -400,29 +552,35 @@ class AttributesInspector extends Container {
             if (this._templateOverridesInspector) {
                 if (attr.path) {
                     const field = this.getField(attr.path);
-                    this._templateOverridesInspector.registerElementForPath(attr.path, attr.type === 'asset' ? field : field.parent, tooltipGroup);
+                    this._templateOverridesInspector.registerElementForPath(
+                        attr.path,
+                        attr.type === 'asset' ? field : field.parent,
+                        tooltipGroup
+                    );
 
                     if (field instanceof ArrayInput) {
-                        const pathsIndex = {};
+                        const pathsIndex: Record<number, { path: string; element: Element }> = {};
 
                         // register each array element for template overrides
-                        field.on('linkElement', (element, index, path) => {
-                            pathsIndex[index] = path;
-
+                        field.on('linkElement', (element: Element, index: number, path: string) => {
                             const arrayElementPanel = element.parent;
+                            pathsIndex[index] = { path, element: arrayElementPanel };
                             this._templateOverridesInspector.registerElementForPath(path, arrayElementPanel);
 
                             element.once('destroy', () => {
-                                if (pathsIndex[index] === path) {
-                                    this._templateOverridesInspector.unregisterElementForPath(path);
+                                if (pathsIndex[index]?.path === path) {
+                                    this._templateOverridesInspector.unregisterElementForPath(path, arrayElementPanel);
                                     delete pathsIndex[index];
                                 }
                             });
                         });
 
-                        field.on('unlinkElement', (element, index) => {
+                        field.on('unlinkElement', (element: Element, index: number) => {
                             if (pathsIndex[index]) {
-                                this._templateOverridesInspector.unregisterElementForPath(pathsIndex[index]);
+                                this._templateOverridesInspector.unregisterElementForPath(
+                                    pathsIndex[index].path,
+                                    pathsIndex[index].element
+                                );
                                 delete pathsIndex[index];
                             }
                         });
@@ -432,7 +590,11 @@ class AttributesInspector extends Container {
                         // use first path to get field as subsequent paths
                         // are not going to be used to index the field in the attribute inspector
                         const field = this.getField(attr.paths[0]);
-                        this._templateOverridesInspector.registerElementForPath(path, attr.type === 'asset' ? field : field.parent, tooltipGroup);
+                        this._templateOverridesInspector.registerElementForPath(
+                            path,
+                            attr.type === 'asset' ? field : field.parent,
+                            tooltipGroup
+                        );
                     });
                 }
             }
@@ -441,7 +603,7 @@ class AttributesInspector extends Container {
         }
     }
 
-    removeAttribute(path) {
+    removeAttribute(path: string) {
         if (this._fields[path]) {
             if (this._fields[path] instanceof AssetInput) {
                 this._fields[path].destroy();
@@ -454,20 +616,16 @@ class AttributesInspector extends Container {
         delete this._fieldAttributes[path];
     }
 
-    moveAttribute(path, index) {
-        let field = this._fields[path];
+    moveAttribute(path: string, index: number) {
+        const field = this._fields[path];
         if (!field) {
             return;
         }
 
-        if (!(field instanceof AssetInput)) {
-            field = field.parent;
-        }
-
-        this.move(field, index);
+        this.move(field instanceof AssetInput ? field : field.parent, index);
     }
 
-    _linkObservers(key) {
+    private _linkObservers(key: string) {
         const field = this.getField(key);
         const attr = this._fieldAttributes[key];
         if (attr.observer) {
@@ -475,14 +633,14 @@ class AttributesInspector extends Container {
             if (observer) {
                 field.link([observer], attr.path || attr.paths);
             } else {
-                log.error(`This attributes inspector does not contain a valid observer for attr: "${key}". attr.observer is currently: "${attr.observer}".`);
+                void log.error`attributes inspector does not contain a valid observer for attr: ${key}. attr.observer is currently: ${attr.observer}`;
             }
         } else {
             field.link(this._observers, attr.path || attr.paths);
         }
     }
 
-    link(observers) {
+    link(observers: Observer[]) {
         this.unlink();
 
         this._observers = observers;
@@ -505,8 +663,8 @@ class AttributesInspector extends Container {
         }
     }
 
-    getField(path) {
-        return this._fields[path];
+    getField<T extends Element & IBindable = Element & IBindable>(path: string): T | undefined {
+        return this._fields[path] as T | undefined;
     }
 
     destroy() {
@@ -518,12 +676,16 @@ class AttributesInspector extends Container {
             for (const key in this._fieldAttributes) {
                 const attr = this._fieldAttributes[key];
                 if (attr.path) {
-                    this._templateOverridesInspector.unregisterElementForPath(attr.path);
+                    const field = this.getField(attr.path);
+                    const element = attr.type === 'asset' ? field : field?.parent;
+                    this._templateOverridesInspector.unregisterElementForPath(attr.path, element);
                 } else if (attr.paths) {
+                    const field = this.getField(attr.paths[0]);
+                    const element = attr.type === 'asset' ? field : field?.parent;
                     attr.paths.forEach((path) => {
                         // use first path to get field as subsequent paths
                         // are not going to be used to index the field in the attribute inspector
-                        this._templateOverridesInspector.unregisterElementForPath(path);
+                        this._templateOverridesInspector.unregisterElementForPath(path, element);
                     });
                 }
             }
@@ -532,7 +694,7 @@ class AttributesInspector extends Container {
         super.destroy();
     }
 
-    set value(value) {
+    set value(value: Record<string, unknown>) {
         if (!value) {
             return;
         }
@@ -543,7 +705,7 @@ class AttributesInspector extends Container {
         for (const key in this._fields) {
             const parts = key.split('.');
             const valuePath = parts[parts.length - 1];
-            if (value.hasOwnProperty(valuePath)) {
+            if (Object.prototype.hasOwnProperty.call(value, valuePath)) {
                 this._fields[key].value = value[valuePath];
             }
         }
@@ -564,14 +726,14 @@ class AttributesInspector extends Container {
         return result;
     }
 
-    set values(values) {
+    set values(values: Record<string, unknown>[]) {
         const suspend = this._suspendChangeEvt;
         this._suspendChangeEvt = false;
 
         for (const key in this._fields) {
             const parts = key.split('.');
             const valuePath = parts[parts.length - 1];
-            this._fields[key].values = values.map(val => val[valuePath]);
+            this._fields[key].values = values.map((val) => val[valuePath]);
         }
 
         this._suspendChangeEvt = suspend;

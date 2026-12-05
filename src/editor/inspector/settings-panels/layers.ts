@@ -1,30 +1,28 @@
+import type { EventHandle } from '@playcanvas/observer';
 import { Container } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
-import { LayersSettingsPanelLayerPanel } from './layers-layer-panel.ts';
-import { LayersSettingsPanelRenderOrderPanel } from './layers-render-order.ts';
-import { CLASS_ERROR } from '../../../common/pcui/constants.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+import { LayersSettingsPanelLayerPanel } from './layers-layer-panel';
+import { LayersSettingsPanelRenderOrderPanel } from './layers-render-order';
 
 const CLASS_ROOT = 'layers-settings-panel';
 const CLASS_LAYERS_CONTAINER = `${CLASS_ROOT}-layers-container`;
 
-const htmlSymbols = ['\'', '\\', '/', '"', '<', '>', '&', '`', '='];
+const htmlSymbols = ["'", '\\', '/', '"', '<', '>', '&', '`', '='];
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         label: 'New Layer',
         alias: 'newLayer',
         type: 'string',
         args: {
             placeholder: 'Name',
-            onValidate: value => !!value && !htmlSymbols.some(symbol => value.includes(symbol))
+            onValidate: (value) => !!value && !htmlSymbols.some((symbol) => value.includes(symbol))
         }
     },
     {
@@ -38,7 +36,7 @@ const ATTRIBUTES = [
     }
 ];
 
-const DOM = args => [
+const DOM = (args) => [
     {
         layersContainer: new Container({
             class: CLASS_LAYERS_CONTAINER
@@ -55,7 +53,13 @@ const DOM = args => [
 ];
 
 class LayersSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _layerPanels: LayersSettingsPanelLayerPanel[] = [];
+
+    _layerEvents: EventHandle[] = [];
+
+    _layersContainer: Container;
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'LAYERS';
         args.attributes = ATTRIBUTES;
@@ -65,24 +69,25 @@ class LayersSettingsPanel extends BaseSettingsPanel {
 
         this.buildDom(DOM(args));
 
-        this._layerPanels = [];
-        this._layerEvents = [];
-
         this._attributesInspector.getField('addLayer').on('click', this._addLayer.bind(this));
 
         this._loadLayers();
 
-        this._layerEvents.push(this._projectSettings.on('*:set', () => {
-            this._loadLayers();
-        }));
-        this._layerEvents.push(this._projectSettings.on('*:unset', () => {
-            this._loadLayers();
-        }));
+        this._layerEvents.push(
+            this._projectSettings.on('*:set', () => {
+                this._loadLayers();
+            })
+        );
+        this._layerEvents.push(
+            this._projectSettings.on('*:unset', () => {
+                this._loadLayers();
+            })
+        );
     }
 
     _addLayer() {
         const layerNameField = this._attributesInspector.getField('newLayer');
-        if (layerNameField.value === '' || htmlSymbols.some(symbol => layerNameField.value.includes(symbol))) {
+        if (layerNameField.value === '' || htmlSymbols.some((symbol) => layerNameField.value.includes(symbol))) {
             layerNameField.class.add(CLASS_ERROR);
             return;
         }
@@ -132,7 +137,8 @@ class LayersSettingsPanel extends BaseSettingsPanel {
             this._args.history.add({
                 name: 'new layer',
                 undo,
-                redo
+                redo,
+                combine: false
             });
         }
 
@@ -157,7 +163,7 @@ class LayersSettingsPanel extends BaseSettingsPanel {
         this._layerPanels = keepLayerPanels;
 
         Object.keys(layers).forEach((layerKey) => {
-            let layerPanel = this._layerPanels.find(layerPanel => layerPanel.layerKey === layerKey);
+            let layerPanel = this._layerPanels.find((layerPanel) => layerPanel.layerKey === layerKey);
             if (!layerPanel) {
                 layerPanel = new LayersSettingsPanelLayerPanel({
                     history: this._args.history,

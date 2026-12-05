@@ -1,9 +1,7 @@
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element } from '@playcanvas/pcui';
 
-/**
- * @import { ElementArgs } from '@playcanvas/pcui';
- * @import { DropManager } from './element-drop-manager.ts';
- */
+import type { DropManager } from './element-drop-manager';
 
 const CLASS_DROP_TARGET = 'pcui-droptarget';
 const CLASS_DROP_TARGET_HOLE = `${CLASS_DROP_TARGET}-hole`;
@@ -12,33 +10,56 @@ const CLASS_DROP_TARGET_DRAG_OVER = `${CLASS_DROP_TARGET}-dragover`;
 const CLASS_DROP_TARGET_FRONT = `${CLASS_DROP_TARGET}-front`;
 
 /**
- * @typedef DropTargetArgs
- * @property {string} [dropType] - The type of data that is valid for this drop target.
- * @property {DropManager} [dropManager] - The drop manager.
- * @property {boolean} [hole] - If true then the drop target will be above other overlays and will
- * receive drag drop events (unless passThrough is true).
- * @property {boolean} [passThrough] - If true then the drop target will not receive mouse events.
- * @property {Function} [onFilter] - A function with signature (type, data) => bool that returns
- * true if the dragged type and data is valid for this drop target.
- * @property {Function} [onDragEnter] - A function with signature (type, data) => void that is
- * called when something is dragged over the drop target.
- * @property {Function} [onDragLeave] - A function with signature () => void that is called when
- * something is no longer dragged over the drop target.
- * @property {Function} [onDrop] - A function with signature (type, data) => void that is called
- * when something is dropped over the drop target.
+ * The arguments for the {@link DropTarget} constructor.
  */
+type DropTargetArgs = {
+    /** The type of data that is valid for this drop target. */
+    dropType?: string;
+    /** The drop manager. */
+    dropManager?: DropManager;
+    /** If true then the drop target will be above other overlays and will receive drag drop events (unless passThrough is true). */
+    hole?: boolean;
+    /** If true then the drop target will not receive mouse events. */
+    passThrough?: boolean;
+    /** A function with signature (type, data) => bool that returns true if the dragged type and data is valid for this drop target. */
+    onFilter?: (type: string, data: any) => boolean;
+    /** A function with signature (type, data) => void that is called when something is dragged over the drop target. */
+    onDragEnter?: (type: string, data: any) => void;
+    /** A function with signature () => void that is called when something is no longer dragged over the drop target. */
+    onDragLeave?: () => void;
+    /** A function with signature (type, data) => void that is called when something is dropped over the drop target. */
+    onDrop?: (type: string, data: any) => void;
+} & ElementArgs;
 
 /**
  * Defines an area where we can drag drop data.
  */
 class DropTarget extends Element {
-    /**
-     * Creates a new DropTarget.
-     *
-     * @param {Element} targetElement - The element that will allow drag dropping.
-     * @param {DropTargetArgs & ElementArgs} [args] - The arguments.
-     */
-    constructor(targetElement, args = {}) {
+    private _onFilterFn?: ((type: string, data: any) => boolean) | null;
+
+    private _onDragEnterFn?: ((type: string, data: any) => void) | null;
+
+    private _onDragLeaveFn?: (() => void) | null;
+
+    private _onDropFn?: ((type: string, data: any) => void) | null;
+
+    private _domTargetElement: HTMLElement;
+
+    private _dropType: string | null;
+
+    private _dropManager: DropManager | null;
+
+    private _hole?: boolean;
+
+    private _passThrough?: boolean;
+
+    private _domEventDragEnter: (evt: Event) => void;
+
+    private _domEventDragLeave: (evt?: Event) => void;
+
+    private _domEventDrop: (evt: Event) => void;
+
+    constructor(targetElement: Element | HTMLElement, args: DropTargetArgs = {}) {
         super(args);
 
         this.class.add(CLASS_DROP_TARGET);
@@ -49,11 +70,11 @@ class DropTarget extends Element {
         this._onDropFn = args.onDrop;
 
         // destroy drop target if its target element gets destroyed
-        if (targetElement.once) {
+        if (targetElement instanceof Element) {
             targetElement.once('destroy', this.destroy.bind(this));
         }
 
-        this._domTargetElement = targetElement.dom || targetElement.element || targetElement;
+        this._domTargetElement = targetElement instanceof HTMLElement ? targetElement : targetElement.dom;
 
         this._dropType = args.dropType || null;
 
@@ -90,7 +111,7 @@ class DropTarget extends Element {
         this.on('hide', this._onHide.bind(this));
     }
 
-    onFilter(type, data) {
+    onFilter(type: string, data: any) {
         if (!this._preDropFilter(type, data)) {
             return false;
         }
@@ -103,7 +124,7 @@ class DropTarget extends Element {
         return true;
     }
 
-    _preDropFilter(type, data) {
+    protected _preDropFilter(type: string, data: any) {
         // do not show if disabled or readonly
         if (!this.enabled || this.readOnly) {
             return false;
@@ -122,7 +143,7 @@ class DropTarget extends Element {
         return true;
     }
 
-    _onDragEnter(evt) {
+    protected _onDragEnter(evt: Event) {
         if (!this.enabled) {
             return;
         }
@@ -139,7 +160,7 @@ class DropTarget extends Element {
         }
     }
 
-    _onDragLeave(evt) {
+    protected _onDragLeave(evt?: Event) {
         if (!this.enabled) {
             return;
         }
@@ -165,7 +186,7 @@ class DropTarget extends Element {
         }
     }
 
-    _onDrop(evt) {
+    protected _onDrop(evt: Event) {
         this._onDragLeave();
 
         if (this._dropManager && this._onDropFn) {
@@ -195,14 +216,14 @@ class DropTarget extends Element {
         this._domTargetElement.classList.remove(CLASS_DROP_TARGET_FRONT);
     }
 
-    _isTargetElementVisible() {
+    protected _isTargetElementVisible() {
         const rect = this.rect;
         if (!rect.width || !rect.height) {
             return false;
         }
 
-        const parent = this._domTargetElement.parentNode;
-        if (!parent.offsetHeight) {
+        const parent = this._domTargetElement.parentNode as HTMLElement;
+        if (!parent?.offsetHeight) {
             return false;
         }
 
@@ -247,7 +268,7 @@ class DropTarget extends Element {
         return this._passThrough;
     }
 
-    set dropManager(value) {
+    set dropManager(value: DropManager | null) {
         this._dropManager = value;
     }
 

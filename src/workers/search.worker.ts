@@ -1,6 +1,6 @@
-import { WorkerServer } from '../core/worker/worker-server.ts';
+import { WorkerServer } from '@/core/worker/worker-server';
 
-const search = (id, text, query) => {
+const search = (id: string, text: string, query: RegExp) => {
     const results = {
         id,
         matches: []
@@ -13,7 +13,7 @@ const search = (id, text, query) => {
     let newLinesLength = 0;
     const findNewLines = /\n/g;
 
-    while (match = findNewLines.exec(text)) { // eslint-disable-line no-cond-assign
+    while ((match = findNewLines.exec(text))) {
         newLines.push(match.index);
         newLinesLength++;
     }
@@ -22,8 +22,7 @@ const search = (id, text, query) => {
     query.lastIndex = 0;
 
     // start matching
-    while (match = query.exec(text)) { // eslint-disable-line no-cond-assign
-
+    while ((match = query.exec(text))) {
         // binary search the line of the match
         const index = match.index;
         let low = 0;
@@ -77,7 +76,7 @@ const search = (id, text, query) => {
 };
 
 const workerServer = new WorkerServer(self);
-workerServer.on('search', (id, text, query) => {
+workerServer.on('search', (id: string, text: string, query: RegExp) => {
     if (!id || !text || !query) {
         return;
     }

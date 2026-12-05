@@ -4,15 +4,19 @@ editor.once('load', () => {
         return;
     } // webgl not available
 
-    const watching = { };
+    const watching = {};
 
-    const trigger = function (watch) {
+    const trigger = function (watch: { callbacks: Record<string | number, { callback: () => void }> }) {
         for (const key in watch.callbacks) {
             watch.callbacks[key].callback();
         }
     };
 
-    const load = function (watch, asset, reload) {
+    const load = function (
+        watch: { callbacks: Record<string | number, unknown> },
+        asset: { unload?: () => void; ready: (fn: () => void) => void },
+        reload?: boolean
+    ) {
         if (reload && asset) {
             asset.unload();
         }
@@ -23,7 +27,16 @@ editor.once('load', () => {
         app.assets.load(asset);
     };
 
-    const unwatchContainer = function (watch, container) {
+    const unwatchContainer = function (
+        watch: {
+            onContainerLoad?: () => void;
+            onContainerAdd?: () => void;
+            evtContainerRemove?: { unbind: () => void };
+            evtContainerFileSet?: { unbind: () => void };
+            evtContainerFileUnset?: { unbind: () => void };
+        },
+        container: string | number | null
+    ) {
         if (watch.onContainerLoad && container) {
             app.assets.off(`load:${container}`, watch.onContainerLoad);
             delete watch.onContainerLoad;
@@ -48,15 +61,39 @@ editor.once('load', () => {
         }
     };
 
-    const subscribe = function (watch) {
+    const subscribe = function (watch: {
+        asset: { get: (path: string) => string | number | null };
+        engineAsset: {
+            resource?: {
+                off: (event: string, fn: () => void) => void;
+                on: (event: string, fn: () => void) => void;
+                meshes?: unknown;
+            };
+            off: (event: string, fn: () => void) => void;
+            on: (event: string, fn: () => void) => void;
+        } | null;
+        onChange: ((asset: unknown, name: string, value: unknown) => void) | null;
+        onAdd: ((asset: unknown) => void) | null;
+        onLoad:
+            | ((asset: {
+                  resource?: {
+                      off: (event: string, fn: () => void) => void;
+                      on: (event: string, fn: () => void) => void;
+                      meshes?: unknown;
+                  };
+                  resource?: unknown;
+              }) => void)
+            | null;
+        onSetMeshes: (() => void) | null;
+        watching: Record<string, { unbind: () => void }>;
+    }) {
         let currentContainer = null;
 
-        watch.onChange = function (asset, name, value) {
+        watch.onChange = function (_asset: unknown, name: string, _value: unknown) {
             if (name === 'data') {
                 trigger(watch);
             }
         };
-
 
         const watchContainer = function () {
             const container = watch.asset.get('data.containerAsset');
@@ -70,6 +107,13 @@ editor.once('load', () => {
                 const engineContainer = app.assets.get(container);
 
                 watch.onContainerLoad = function () {
+                    // a render loaded before its container had a file fails for good, so retry it now
+                    const engineAsset = app.assets.get(watch.asset.get('id'));
+                    if (engineAsset?.loaded && !engineAsset.resource) {
+                        load(watch, engineAsset, true);
+                        return;
+                    }
+
                     trigger(watch);
                 };
 
@@ -94,7 +138,6 @@ editor.once('load', () => {
                 watch.evContainerFileUnset = containerAsset.on('file:unset', () => {
                     watch.onContainerRemove();
                 });
-
             } else {
                 app.assets.once(`add:${container}`, watchContainer);
                 watch.onContainerAdd = watchContainer;
@@ -106,7 +149,11 @@ editor.once('load', () => {
             watchContainer();
         });
 
-        watch.onAdd = function (asset) {
+        watch.onAdd = function (asset: {
+            off: (event: string, fn: () => void) => void;
+            on: (event: string, fn: () => void) => void;
+            resource?: unknown;
+        }) {
             app.assets.off(`add:${watch.asset.get('id')}`, watch.onAdd);
             watch.onAdd = null;
             watch.engineAsset = asset;
@@ -122,7 +169,14 @@ editor.once('load', () => {
             }
         };
 
-        watch.onLoad = function (asset) {
+        watch.onLoad = function (asset: {
+            resource?: {
+                off: (event: string, fn: () => void) => void;
+                on: (event: string, fn: () => void) => void;
+                meshes?: unknown;
+            };
+            resource?: unknown;
+        }) {
             if (!asset.resource) {
                 return;
             }
@@ -134,20 +188,27 @@ editor.once('load', () => {
             }
         };
 
-        watch.onSetMeshes = function () {
+        watch.onSetMeshes = function (): void {
             trigger(watch);
         };
 
         const asset = app.assets.get(watch.asset.get('id'));
         if (asset) {
             watch.onAdd(asset);
-
         } else {
             app.assets.once(`add:${watch.asset.get('id')}`, watch.onAdd);
         }
     };
 
-    const unsubscribe = function (watch) {
+    const unsubscribe = function (watch: {
+        asset: { get: (path: string) => string | number | null };
+        engineAsset: {
+            resource?: { off: (event: string, fn: () => void) => void };
+            off: (event: string, fn: () => void) => void;
+        } | null;
+        onAdd: (() => void) | null;
+        watching: Record<string, { unbind: () => void }>;
+    }) {
         const container = watch.asset.get('data.containerAsset');
         unwatchContainer(watch, container);
 
@@ -167,10 +228,7 @@ editor.once('load', () => {
         for (const key in watch.watching) {
             watch.watching[key].unbind();
         }
-
-
     };
-
 
     editor.method('assets:render:watch', (args) => {
         let watch = watching[args.asset.get('id')];
@@ -189,9 +247,9 @@ editor.once('load', () => {
                 evtContainerRemove: null,
                 evtContainerFileSet: null,
                 evtContainerFileUnset: null,
-                watching: { },
+                watching: {},
                 ind: 0,
-                callbacks: { }
+                callbacks: {}
             };
             subscribe(watch);
         }
@@ -216,14 +274,13 @@ editor.once('load', () => {
         return watch.ind;
     });
 
-
     editor.method('assets:render:unwatch', (asset, handle) => {
         const watch = watching[asset.get('id')];
         if (!watch) {
             return;
         }
 
-        if (!watch.callbacks.hasOwnProperty(handle)) {
+        if (!Object.prototype.hasOwnProperty.call(watch.callbacks, handle)) {
             return;
         }
 

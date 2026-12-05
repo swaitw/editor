@@ -1,8 +1,23 @@
+import type { Observer } from '@playcanvas/observer';
+import type * as Monaco from 'monaco-editor';
+
+import { config } from '@/code-editor/config';
+
+// TODO: Types
+type ViewEntry = {
+    doc: any;
+    type: any;
+    asset: any;
+    view: Monaco.editor.ITextModel;
+    suppressChanges: boolean;
+    viewState: any;
+};
+
 editor.once('load', () => {
     const panel = editor.call('layout.code');
 
     const monacoEditor = editor.call('editor:monaco');
-    const viewIndex = {};
+    const viewIndex: Record<string, ViewEntry> = {};
     let focusedView = null;
 
     const modes = {
@@ -13,14 +28,13 @@ editor.once('load', () => {
         shader: 'glsl'
     };
 
-
     /**
      * Converts an import entry to a Monaco-compatible path.
      *
-     * @param {string[]} entry - The import entry (key, path).
-     * @returns {[string, string[]]} The adjusted key and an array containing the file:// path.
+     * @param entry - The import entry (key, path).
+     * @returns The adjusted key and an array containing the file:// path.
      */
-    function importEntryToMonacoPath([key, entry]) {
+    function importEntryToMonacoPath([key, entry]: [string, unknown]): [string, string[]] {
         const suffix = key.endsWith('/') ? '*' : '';
         const newKey = key + suffix;
         const path = `file://${entry}${suffix}`;
@@ -36,17 +50,16 @@ editor.once('load', () => {
      * // =? ['declare module "external-lib" { const Module: any; export default Module; export = Module; }']
      * ```
      *
-     * @param {[string, string][]} importEntries - The import entries (key, path).
-     * @returns {string[]} The module declarations.
+     * @param importEntries - The import entries (key, path).
+     * @returns The module declarations.
      */
-    function createModuleDeclarations(importEntries) {
+    function createModuleDeclarations(importEntries: [string, unknown][]): string[] {
         const httpImports = importEntries
-        .filter(([_, path]) => path.startsWith('http://') || path.startsWith('https://'))
-        .map(([key]) => key);
+            .filter(([_, path]) => path.startsWith('http://') || path.startsWith('https://'))
+            .map(([key]) => key);
 
-        const httpImportToTypeDeclaration = key => (
-            `declare module '${key}' {\nconst Module: any;\nexport default Module;\nexport = Module;\n}`
-        );
+        const httpImportToTypeDeclaration = (key: string) =>
+            `declare module '${key}' {\nconst Module: any;\nexport default Module;\nexport = Module;\n}`;
 
         return httpImports.map(httpImportToTypeDeclaration);
     }
@@ -62,28 +75,32 @@ editor.once('load', () => {
     }
 
     // Utility method that returns the import map if available
-    editor.method('editor:importMap', () => new Promise((resolve, reject) => {
-        const importMapId = config.project.settings.importMap;
-        if (!importMapId) {
-            resolve({ imports: {} });
-        }
-        const asset = editor.call('assets:get', importMapId);
-        if (!asset) {
-            resolve({ imports: {} });
-        } else {
-            editor.call('assets:contents:get', asset, (err, content) => {
-                if (err) {
-                    reject(err);
+    editor.method(
+        'editor:importMap',
+        () =>
+            new Promise((resolve, reject) => {
+                const importMapId = config.project.settings.importMap;
+                if (!importMapId) {
+                    resolve({ imports: {} });
                 }
-                resolve(JSON.parse(content));
-            });
-        }
-    }));
+                const asset = editor.call('assets:get', importMapId);
+                if (!asset) {
+                    resolve({ imports: {} });
+                } else {
+                    editor.call('assets:contents:get', asset, (err: unknown, content: string) => {
+                        if (err) {
+                            reject(err);
+                        }
+                        resolve(JSON.parse(content));
+                    });
+                }
+            })
+    );
 
     // when we select an asset
     // if the asset is not loaded hide
     // the code panel until it's loaded
-    editor.on('select:asset', (asset) => {
+    editor.on('select:asset', (asset: Observer) => {
         if (asset.get('type') === 'folder') {
             return;
         }
@@ -95,7 +112,7 @@ editor.once('load', () => {
 
     // When document is loaded create document
     // and add entry to index
-    editor.on('documents:load', async (doc, asset) => {
+    editor.on('documents:load', async (doc: { data: string }, asset: Observer) => {
         const id = asset.get('id');
         if (viewIndex[id]) {
             return;
@@ -109,16 +126,27 @@ editor.once('load', () => {
             mode = null;
         }
 
-        const pathSegments = asset.get('path').map(id => editor.call('assets:get', id).get('name'));
+        const assetPath = asset.get('path');
+        const pathSegments = [];
+        for (const id of assetPath) {
+            const a = editor.call('assets:get', id);
+            if (!a) {
+                return;
+            }
+            pathSegments.push(a.get('name'));
+        }
         const path = [...pathSegments, asset.get('file').filename].join('/');
 
         const uri = monaco.Uri.parse(`${path}`);
         const isModule = editor.call('assets:isModule', asset);
         if (isModule && monaco.editor.getModel(uri)) {
-            editor.call('status:error', `Failed to open asset (${asset.get('id')}) from path ${path}. An asset with the same path is already open.`);
+            editor.call(
+                'status:error',
+                `Failed to open asset (${asset.get('id')}) from path ${path}. An asset with the same path is already open.`
+            );
             return;
         }
-        const entry = {
+        const entry: ViewEntry = {
             doc: doc,
             type: type,
             asset: asset,
@@ -128,7 +156,7 @@ editor.once('load', () => {
         };
 
         // emit change event
-        entry.view.onDidChangeContent((evt) => {
+        entry.view.onDidChangeContent((evt: Monaco.editor.IModelContentChangedEvent) => {
             if (entry.suppressChanges) {
                 return;
             }
@@ -150,22 +178,27 @@ editor.once('load', () => {
         // We don't have type declarations for these, so we need to create pseudo ones for the editor for intellisense.
         // Note: Replace this when we actually resolve real type declarations
         const externalTypesDeclarations = createModuleDeclarations(importEntries);
-        monaco.languages.typescript.javascriptDefaults.addExtraLib(externalTypesDeclarations.join('\n'), 'external-imports.d.ts');
+        monaco.languages.typescript.javascriptDefaults.addExtraLib(
+            externalTypesDeclarations.join('\n'),
+            'external-imports.d.ts'
+        );
 
         monaco.languages.typescript.javascriptDefaults.setCompilerOptions({
             allowJs: true,
             checkJs: true,
             allowNonTsExtensions: true,
             esModuleInterop: true,
+            target: monaco.languages.typescript.ScriptTarget.ES2020,
+            lib: ['es2020', 'dom', 'dom.iterable'],
             paths: {
-                'playcanvas': ['playcanvas.d.ts'],
+                playcanvas: ['playcanvas.d.ts'],
                 ...monacoImportPaths
             }
         });
     });
 
     // Focus document
-    editor.on('documents:focus', (id) => {
+    editor.on('documents:focus', (id: string) => {
         if (!viewIndex[id]) {
             // This happens on some rare occasions not sure why yet...
             console.warn('Requested to focus document that has no view yet', `Document ${id}`);
@@ -193,7 +226,6 @@ editor.once('load', () => {
             focusedView.suppressChanges = true;
             focusedView.view.setValue(content);
             focusedView.suppressChanges = false;
-
         } else {
             focusedView = viewIndex[id];
 
@@ -201,15 +233,9 @@ editor.once('load', () => {
             monacoEditor.setModel(focusedView.view);
 
             const options = {
-                lineNumbers: true
+                lineNumbers: true,
+                folding: focusedView.type !== 'text'
             };
-
-            // change mode options
-            if (focusedView.type === 'text') {
-                options.folding = false;
-            } else {
-                options.folding = true;
-            }
 
             monacoEditor.updateOptions(options);
 
@@ -240,9 +266,8 @@ editor.once('load', () => {
     });
 
     // Close document
-    editor.on('documents:close', (id) => {
+    editor.on('documents:close', (id: string) => {
         if (focusedView === viewIndex[id]) {
-
             // clear code
             // but suppress changes to the doc
             // to avoid sending them to sharedb
@@ -260,18 +285,15 @@ editor.once('load', () => {
         }
 
         delete viewIndex[id];
-
     });
 
     // Returns the dependencies of an ESM Script Asset
-    const getDependenciesFromString = (content, importer = './') => {
-
+    const getDependenciesFromString = (content: string, importer = './') => {
         const importRegex = /import\s[\w\s{},*]+\sfrom\s+['"]([^'"]+)['"]/g;
         let match;
-        const paths = new Set();
+        const paths = new Set<string>();
 
         while ((match = importRegex.exec(content)) !== null) {
-
             // Get the full path relative to the importer
             const path = new URL(match[1], `https://base${importer}`).pathname;
 
@@ -286,18 +308,22 @@ editor.once('load', () => {
 
     editor.method('utils:deps-from-string', getDependenciesFromString);
 
-    const getDependenciesForAsset = (asset) => {
+    const getDependenciesForAsset = (asset: Observer): Promise<Set<string>> => {
         return new Promise((resolve, reject) => {
-            editor.call('assets:contents:get', asset, (err, content) => {
+            editor.call('assets:contents:get', asset, (err: unknown, content: string) => {
                 if (err) {
                     reject(err);
                 }
 
                 if (!asset.get('file.filename').endsWith('.mjs')) {
-                    resolve([]);
+                    resolve(new Set([]));
                 }
 
                 const importer = editor.call('assets:virtualPath', asset);
+                if (!importer) {
+                    resolve(new Set([]));
+                    return;
+                }
                 const deps = getDependenciesFromString(content, importer);
 
                 resolve(deps);
@@ -305,50 +331,66 @@ editor.once('load', () => {
         });
     };
 
-    editor.method('utils:deps-from-asset', asset => getDependenciesForAsset(asset));
+    editor.method('utils:deps-from-asset', (asset: Observer) => getDependenciesForAsset(asset));
 
-    editor.method('asset:update-dependencies', async (asset) => {
-
+    editor.method('asset:update-dependencies', async (asset: Observer) => {
         const filePath = editor.call('assets:virtualPath', asset);
+        if (!filePath) {
+            return;
+        }
 
-        // Fetch the dependencies for the asset
-        const deps = await getDependenciesForAsset(asset);
+        // Fetch the whole import chain, not only direct imports, so inherited members resolve
+        const deps = new Set<string>();
+        const queue = [asset];
+        while (queue.length) {
+            for (const path of await getDependenciesForAsset(queue.shift())) {
+                if (path === filePath || deps.has(path)) {
+                    continue;
+                }
+                deps.add(path);
+                const dep = editor.call('assets:getByVirtualPath', path);
+                if (dep) {
+                    queue.push(dep);
+                }
+            }
+        }
 
         const openPaths = Object.values(viewIndex)
-        .map(({ view }) => new URL(view.uri.toString()).pathname) // ignore the schema
-        .filter(uri => uri.endsWith('.mjs'))  // only esm files
-        .filter(uri => uri !== filePath); // exclude the current asset
+            .map(({ view }) => view.uri.path) // ignore the schema
+            .filter((uri) => uri.endsWith('.mjs')) // only esm files
+            .filter((uri) => uri !== filePath); // exclude the current asset
 
         // Create a set of the current files
         const currentFiles = new Set(openPaths);
 
         // Create a map of file paths to views. eg: { '/path/to/file.mjs': view }
-        const pathEntryMap = new Map(
-            Object.values(viewIndex).map(entry => [entry.view.uri.toString(), entry])
-        );
+        const pathEntryMap = new Map(Object.values(viewIndex).map((entry) => [entry.view.uri.path, entry]));
 
         // get set of files that are not loaded
         const newFiles = deps.difference(currentFiles);
 
-        console.log('newFiles', newFiles);
-
         // files to remove
         const filesToRemove = currentFiles.difference(deps);
 
-        const openTabs = editor.call('tabs:list').map(tab => editor.call('assets:virtualPath', tab.asset));
+        const openTabs = editor
+            .call('tabs:list')
+            .map((tab) => editor.call('assets:virtualPath', tab.asset))
+            .filter(Boolean);
 
         // Remove the views for the files that are no longer dependencies
-        filesToRemove.forEach((file) => {
+        filesToRemove.forEach((filePath: string) => {
             // Don't remove the file if it's open in a tab
-            if (openTabs.includes(new URL(file).pathname)) {
+            if (openTabs.includes(filePath)) {
                 return;
             }
-            const entry = pathEntryMap.get(file);
-            editor.emit('documents:close', entry.asset.get('id'));
+            const entry = pathEntryMap.get(filePath);
+            if (entry) {
+                editor.emit('documents:close', entry.asset.get('id'));
+            }
         });
 
         // Find the associated asset for the file path, and load it
-        newFiles.forEach((file) => {
+        newFiles.forEach((file: string) => {
             const asset = editor.call('assets:getByVirtualPath', file);
             if (asset) {
                 editor.call('load:asset', asset, false);
@@ -368,7 +410,6 @@ editor.once('load', () => {
         targetView.view.setValue(contents);
         monacoEditor.setPosition(position);
         targetView.suppressChanges = false;
-
     });
 
     // unfocus
@@ -391,23 +432,29 @@ editor.once('load', () => {
         refreshReadonly();
     });
 
+    editor.on('documents:error:cleared', () => {
+        refreshReadonly();
+    });
+
     editor.method('editor:isReadOnly', () => {
-        return !focusedView ||
-               !editor.call('permissions:write') ||
-                 editor.call('errors:hasRealtime') ||
-                 editor.call('documents:hasError', focusedView.asset.get('id'));
+        return (
+            !focusedView ||
+            !editor.call('permissions:write') ||
+            editor.call('errors:hasRealtime') ||
+            editor.call('documents:hasError', focusedView.asset.get('id'))
+        );
     });
 
     // set code editor to readonly if necessary
     editor.on('permissions:writeState', refreshReadonly);
 
     // Returns the monaco view for an id
-    editor.method('views:get', (id) => {
+    editor.method('views:get', (id: string) => {
         const entry = viewIndex[id];
         return entry ? entry.view : null;
     });
 
-    editor.method('view:asset', (modelId) => {
+    editor.method('view:asset', (modelId: string) => {
         for (const key in viewIndex) {
             if (viewIndex[key].view.id === modelId) {
                 return viewIndex[key].asset;
@@ -415,5 +462,4 @@ editor.once('load', () => {
         }
         return null;
     });
-
 });

@@ -1,6 +1,10 @@
-import { Container, Label, Button, BindingObserversToElement } from '@playcanvas/pcui';
+import type { EventHandle, ObserverList } from '@playcanvas/observer';
+import { BindingObserversToElement, Button, Container, Label } from '@playcanvas/pcui';
+import type { ContainerArgs, Element } from '@playcanvas/pcui';
 
-import { LegacyLabel } from '../../common/ui/label.ts';
+import type { EntityObserver } from '@/editor-api';
+
+import type { TemplateOverridesView } from './templates-override-panel';
 
 const CLASS_ROOT = 'template-entity-inspector';
 const CLASS_HEADER = `${CLASS_ROOT}-header`;
@@ -19,8 +23,56 @@ const CLASS_BUTTON_VIEW = `${CLASS_ENTITY_LIST}-btn-view`;
 const CLASS_BUTTON_DROPDOWN = `${CLASS_ENTITY_LIST}-btn-dropdown`;
 const CLASS_ENTITY_DROPDOWN = `${CLASS_ENTITY_LIST}-dropdown`;
 
+type TemplatesEntityInspectorArgs = {
+    entities: ObserverList;
+    assets: ObserverList;
+    templateOverridesDiffView: TemplateOverridesView;
+};
+
 class TemplatesEntityInspector extends Container {
-    constructor(args) {
+    private _entities: ObserverList;
+
+    private _assets: ObserverList;
+
+    private _entity: EntityObserver | null;
+
+    private _overrides: Record<string, any> | null;
+
+    private _templateAsset: unknown | null;
+
+    private _refreshTimeout: ReturnType<typeof setTimeout> | null;
+
+    private _entityEvents: Record<string, EventHandle[]>;
+
+    private _diffView: TemplateOverridesView;
+
+    private _innerContainer: Container;
+
+    private _labelTemplate: Label;
+
+    private _labelOverrides: Label;
+
+    private _btnViewDiff: Button;
+
+    private _btnRevertAll: Button;
+
+    private _btnApplyAll: Button;
+
+    private _containerEntitiesList: Container;
+
+    private _entityDropdownMenu: Container;
+
+    private _entityDropdownTarget: Element | null;
+
+    private _domEventClickAnywhere: (event: MouseEvent) => void;
+
+    private _selectedEntityListItem: Container | null;
+
+    private _deferRefresh: () => void;
+
+    private _eventMessenger: EventHandle;
+
+    constructor(args: ContainerArgs & TemplatesEntityInspectorArgs) {
         super(args);
         this.class.add(CLASS_ROOT);
 
@@ -35,10 +87,12 @@ class TemplatesEntityInspector extends Container {
 
         this._diffView = args.templateOverridesDiffView;
 
-        this.append(new Label({
-            text: 'TEMPLATE INSTANCE',
-            class: CLASS_HEADER
-        }));
+        this.append(
+            new Label({
+                text: 'TEMPLATE INSTANCE',
+                class: CLASS_HEADER
+            })
+        );
 
         this._innerContainer = new Container({
             flex: true,
@@ -127,12 +181,12 @@ class TemplatesEntityInspector extends Container {
         this._entities.on('add', this._onEntityAdd.bind(this));
         this._entities.on('remove', this._onEntityRemove.bind(this));
 
-        this._deferRefreshOverrides = () => {
+        this._deferRefresh = () => {
             if (this._refreshTimeout) {
                 clearTimeout(this._refreshTimeout);
             }
 
-            this._refreshTimeout = setTimeout(this._refreshOverrides.bind(this), 50);
+            this._refreshTimeout = setTimeout(this._refresh.bind(this), 50);
         };
 
         this.on('hide', () => {
@@ -183,7 +237,7 @@ class TemplatesEntityInspector extends Container {
         this._dismissEntityDropdownMenu();
     }
 
-    _onClickWindow(e) {
+    _onClickWindow(e: MouseEvent): void {
         if (this._entityDropdownMenu.dom.contains(e.target)) {
             return;
         }
@@ -214,7 +268,13 @@ class TemplatesEntityInspector extends Container {
         return this._overrides ? this._overrides.totalOverrides : 0;
     }
 
-    _createEntityListItem(data) {
+    _createEntityListItem(data: {
+        name: string;
+        resourceId?: string;
+        overrides?: unknown[];
+        added?: unknown;
+        removed?: unknown;
+    }): { item: Container; name: string } {
         const container = new Container({
             flex: true,
             flexDirection: 'row'
@@ -226,19 +286,18 @@ class TemplatesEntityInspector extends Container {
         });
         container.append(label);
 
-        const icon = new LegacyLabel({
-            unsafe: true
+        const icon = new Label({
+            class: CLASS_ENTITY_LIST_ICON
         });
-        icon.class.add(CLASS_ENTITY_LIST_ICON);
 
         if (data.removed) {
-            icon.text = '&#58256;';
+            icon.text = '\uE374';
             icon.class.add(CLASS_ENTITY_LIST_ICON_FONT);
         } else if (data.added) {
-            icon.text = '&#58257;';
+            icon.text = '\uE375';
             icon.class.add(CLASS_ENTITY_LIST_ICON_FONT);
         } else {
-            icon.text = data.overrides.length;
+            icon.text = String(data.overrides?.length ?? 0);
         }
         container.append(icon);
 
@@ -279,11 +338,26 @@ class TemplatesEntityInspector extends Container {
         // find all parent templates where overrides can be applied
         let parentTemplates;
         if (data.added) {
-            parentTemplates = editor.call('templates:findApplyCandidatesForNewEntity', this._entity, data.added, this._entities);
+            parentTemplates = editor.call(
+                'templates:findApplyCandidatesForNewEntity',
+                this._entity,
+                data.added,
+                this._entities
+            );
         } else if (data.removed) {
-            parentTemplates = editor.call('templates:findApplyCandidatesForDeletedEntity', this._entity, data.removed, this._entities);
+            parentTemplates = editor.call(
+                'templates:findApplyCandidatesForDeletedEntity',
+                this._entity,
+                data.removed,
+                this._entities
+            );
         } else {
-            parentTemplates = editor.call('templates:findApplyCandidatesForOverride', data.overrides[0], this._entities, this._entity);
+            parentTemplates = editor.call(
+                'templates:findApplyCandidatesForOverride',
+                data.overrides[0],
+                this._entities,
+                this._entity
+            );
         }
 
         btnDropdown.on('click', (e) => {
@@ -299,7 +373,6 @@ class TemplatesEntityInspector extends Container {
             }
 
             if (!this._entityDropdownMenu.hidden) {
-
                 this._selectedEntityListItem = container;
                 this._selectedEntityListItem.class.add(CLASS_ENTITY_LIST_CLICKED);
 
@@ -340,7 +413,7 @@ class TemplatesEntityInspector extends Container {
         };
     }
 
-    _refreshOverrides() {
+    _refresh() {
         if (this._refreshTimeout) {
             clearTimeout(this._refreshTimeout);
             this._refreshTimeout = null;
@@ -349,10 +422,18 @@ class TemplatesEntityInspector extends Container {
         this._btnApplyAll.enabled = true;
 
         // check if entity is no longer linked to template
-        if (!this._entity || !this._entity.get('template_id')) {
+        const templateId = this._entity?.get('template_id');
+        if (!templateId) {
             this._overrides = null;
             this.hidden = true;
             return;
+        }
+
+        this._templateAsset = this._assets.get(templateId);
+        if (this._templateAsset) {
+            this._labelTemplate.link(this._templateAsset, 'name');
+        } else {
+            this._labelTemplate.text = templateId;
         }
 
         this.hidden = false;
@@ -395,48 +476,54 @@ class TemplatesEntityInspector extends Container {
             // show entities with overrides
             for (const key in entities) {
                 const entity = this._entities.get(key);
-                listItems.push(this._createEntityListItem({
-                    name: entity.get('name'),
-                    resourceId: key,
-                    overrides: entities[key]
-                }));
+                listItems.push(
+                    this._createEntityListItem({
+                        name: entity.get('name'),
+                        resourceId: key,
+                        overrides: entities[key]
+                    })
+                );
             }
 
             // show new entities
             this._overrides.addedEntities.forEach((entity) => {
-                listItems.push(this._createEntityListItem({
-                    name: entity.name,
-                    resourceId: entity.resource_id,
-                    added: entity
-                }));
+                listItems.push(
+                    this._createEntityListItem({
+                        name: entity.name,
+                        resourceId: entity.resource_id,
+                        added: entity
+                    })
+                );
             });
 
             // show deleted entities
             this._overrides.deletedEntities.forEach((entity) => {
-                listItems.push(this._createEntityListItem({
-                    name: entity.name,
-                    removed: entity
-                }));
+                listItems.push(
+                    this._createEntityListItem({
+                        name: entity.name,
+                        removed: entity
+                    })
+                );
             });
 
             // sort list items by name and add them to the container
-            listItems.sort((a, b) => {
-                if (a.name < b.name) {
-                    return -1;
-                }
-                if (a.name > b.name) {
-                    return 1;
-                }
-                return 0;
-            })
-            .forEach((l) => {
-                this._containerEntitiesList.append(l.item);
-            });
+            listItems
+                .sort((a, b) => {
+                    if (a.name < b.name) {
+                        return -1;
+                    }
+                    if (a.name > b.name) {
+                        return 1;
+                    }
+                    return 0;
+                })
+                .forEach((l) => {
+                    this._containerEntitiesList.append(l.item);
+                });
 
             if (!this._diffView.hidden) {
                 this._showOverrides();
             }
-
         } else {
             this.class.remove(CLASS_OVERRIDES_POSITIVE);
 
@@ -448,7 +535,7 @@ class TemplatesEntityInspector extends Container {
         }
     }
 
-    _onTemplateApply(data) {
+    _onTemplateApply(data: { entity_id: string }): void {
         if (this.hidden) {
             return;
         }
@@ -457,10 +544,10 @@ class TemplatesEntityInspector extends Container {
             return;
         }
 
-        this._deferRefreshOverrides();
+        this._deferRefresh();
     }
 
-    _isDescendant(entity, parent) {
+    _isDescendant(entity: EntityObserver, parent: EntityObserver): boolean {
         while (true) {
             if (!entity || !entity.get('parent')) {
                 break;
@@ -478,7 +565,7 @@ class TemplatesEntityInspector extends Container {
         return false;
     }
 
-    _onEntityAdd(entity) {
+    _onEntityAdd(entity: EntityObserver): void {
         if (!this._entity) {
             return;
         }
@@ -488,11 +575,11 @@ class TemplatesEntityInspector extends Container {
         }
     }
 
-    _onEntityRemove(entity) {
+    _onEntityRemove(entity: EntityObserver): void {
         this._unbindEntityEvents(entity);
     }
 
-    _bindEntityEvents(entity) {
+    _bindEntityEvents(entity: EntityObserver): void {
         if (this._entityEvents[entity.get('resource_id')]) {
             return;
         }
@@ -514,14 +601,14 @@ class TemplatesEntityInspector extends Container {
             }
         }
 
-        entry.push(entity.on('*:set', this._deferRefreshOverrides));
-        entry.push(entity.on('*:unset', this._deferRefreshOverrides));
-        entry.push(entity.on('*:insert', this._deferRefreshOverrides));
-        entry.push(entity.on('*:remove', this._deferRefreshOverrides));
-        entry.push(entity.on('*:move', this._deferRefreshOverrides));
+        entry.push(entity.on('*:set', this._deferRefresh));
+        entry.push(entity.on('*:unset', this._deferRefresh));
+        entry.push(entity.on('*:insert', this._deferRefresh));
+        entry.push(entity.on('*:remove', this._deferRefresh));
+        entry.push(entity.on('*:move', this._deferRefresh));
     }
 
-    _bindEntityEventsRecursively(entity) {
+    _bindEntityEventsRecursively(entity: EntityObserver): void {
         this._bindEntityEvents(entity);
 
         if (entity === this._entity && !entity.get('template_id')) {
@@ -536,11 +623,11 @@ class TemplatesEntityInspector extends Container {
         }
     }
 
-    _unbindEntityEvents(entity) {
+    _unbindEntityEvents(entity?: EntityObserver) {
         // if entity is null then unbind all events
         if (!entity) {
             for (const key in this._entityEvents) {
-                this._entityEvents[key].forEach(e => e.unbind());
+                this._entityEvents[key].forEach((e) => e.unbind());
             }
             this._entityEvents = {};
             return;
@@ -548,7 +635,7 @@ class TemplatesEntityInspector extends Container {
 
         const entry = this._entityEvents[entity.get('resource_id')];
         if (entry) {
-            entry.forEach(e => e.unbind());
+            entry.forEach((e) => e.unbind());
             delete this._entityEvents[entity.get('resource_id')];
         }
     }
@@ -561,29 +648,15 @@ class TemplatesEntityInspector extends Container {
         this._diffView.showOverrides(this._overrides, this._templateAsset, this._entity);
     }
 
-    link(entities) {
+    link(entities: EntityObserver[]) {
         this.unlink();
 
         if (entities.length !== 1) {
             return;
         }
-
-        const entity = entities[0];
-
-        this._entity = entity;
-
-        this.hidden = false;
-        if (this._entity.get('template_id')) {
-            this._templateAsset = this._assets.get(this._entity.get('template_id'));
-            if (this._templateAsset) {
-                this._labelTemplate.link(this._templateAsset, 'name');
-            } else {
-                this._labelTemplate.text = this._entity.get('template_id');
-            }
-        }
+        this._entity = entities[0];
         this._bindEntityEventsRecursively(this._entity);
-
-        this._refreshOverrides();
+        this._refresh();
     }
 
     unlink() {

@@ -1,13 +1,9 @@
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute, Divider } from '../attribute.type.d';
 
-/**
- * @import { Attribute, Divider } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
-/**
- * @type {(Attribute | Divider)[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: (Attribute | Divider)[] = [
     {
         observer: 'sceneSettings',
         label: 'Size Multiplier',
@@ -146,7 +142,7 @@ const ATTRIBUTES = [
 ];
 
 class LightmappingSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'LIGHTMAPPING';
         args.attributes = ATTRIBUTES;

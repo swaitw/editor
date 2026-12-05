@@ -1,7 +1,10 @@
-import { deepEqual, formatter as f } from '../../common/utils.ts';
-import { LOAD_SCRIPT_AS_ASSET } from '../../core/constants.ts';
+import type { Observer } from '@playcanvas/observer';
 
-/** @import { Observer } from '@playcanvas/observer' */
+import { trackMigration } from '@/common/migration-metrics';
+import { unsetLocal } from '@/common/observer-unset';
+import { deepEqual, formatter as f } from '@/common/utils';
+import { LOAD_SCRIPT_AS_ASSET } from '@/core/constants';
+import { isReferencedFont } from '@/editor/inspector/assets/font-mode';
 
 const LEGACY_TINT_PROPERTIES = [
     ['data.diffuseMapTint', 'data.diffuseTint'],
@@ -31,10 +34,10 @@ editor.once('load', () => {
      * This function removes tint flags from the material and if the tint flag is off, sets the
      * default color
      *
-     * @param {Observer} asset - The asset to migrate
+     * @param asset - The asset to migrate
      */
-    const removeMaterialTintFlags = (asset) => {
-        const resetNeutral = (path, defaultVal, tintPath) => {
+    const removeMaterialTintFlags = (asset: Observer) => {
+        const resetNeutral = (path: string, defaultVal: unknown, tintPath: string) => {
             const oldVal = asset.get(path) ?? defaultVal;
             asset.set(path, defaultVal);
             if (!deepEqual(oldVal, defaultVal)) {
@@ -48,7 +51,6 @@ editor.once('load', () => {
 
         for (let i = 0; i < LEGACY_TINT_PROPERTIES.length; i++) {
             const [oldPath, newPath] = LEGACY_TINT_PROPERTIES[i];
-
             // check if the old tint path exists
             if (asset.has(oldPath)) {
                 const oldVal = asset.get(oldPath);
@@ -69,13 +71,12 @@ editor.once('load', () => {
                     ].join(' ');
                     editor.call('console:log:asset', asset, msg);
                 }
-                asset.unset(oldPath);
+                unsetLocal(asset, oldPath);
             }
         }
 
         for (let i = 0; i < TINT_REMOVE_PATHS.length; i++) {
             const tintPath = TINT_REMOVE_PATHS[i];
-
             // skip migration if tints set to true
             if (asset.get(tintPath)) {
                 continue;
@@ -107,9 +108,9 @@ editor.once('load', () => {
     /**
      * Migration for material assets
      *
-     * @param {Observer} asset - The material asset to migrate
+     * @param asset - The material asset to migrate
      */
-    const migrateMaterial = (asset) => {
+    const migrateMaterial = (asset: Observer) => {
         if (!asset.get('data')) {
             return;
         }
@@ -126,34 +127,21 @@ editor.once('load', () => {
             asset.set('data.useSkybox', true);
         }
 
-        // FIXME: useGamma wrong migration so we need to keep it for now
-        if (asset.has('data.useGamma')) {
-            const tonemap = asset.get('data.useGamma') ?? true;
-            asset.set('data.useTonemap', tonemap);
-            asset.unset('data.useGamma');
-            const msg = [
-                `The ${f.path('data.useGamma')} property of material ${f.asset(asset)} is`,
-                `no longer supported by the Editor and this has been switched to ${f.path('data.useTonemap')}`
-            ].join(' ');
-            editor.call('console:log:asset', asset, msg);
-        }
-
-        // Set useTonemap from useGammaTonemap if its not defined
-        if (asset.has('data.useGammaTonemap') && !asset.has('data.useTonemap')) {
-            const tonemap = asset.get('data.useGammaTonemap') ?? true;
-            asset.set('data.useTonemap', tonemap);
-            const msg = [
-                `The ${f.path('data.useGammaTonemap')} property of material ${f.asset(asset)} is`,
-                `no longer supported by the Editor and this has been switched to ${f.path('data.useTonemap')}`
-            ].join(' ');
-            editor.call('console:log:asset', asset, msg);
-        }
-
-        // FIXME: Bind the useGammaTonemap to useTonemap
-        asset.set('data.useGammaTonemap', asset.get('data.useTonemap'));
-        asset.on('data.useTonemap:set', (value) => {
+        // NOTE: useGammaTonemap is used by engine v1 so bind useTonemap to useGammaTonemap
+        asset.on('data.useTonemap:set', (value: boolean) => {
             asset.set('data.useGammaTonemap', value);
         });
+
+        if (asset.has('data.useGamma')) {
+            const tonemap: boolean = asset.get('data.useGamma') ?? true;
+            unsetLocal(asset, 'data.useGamma');
+            asset.set('data.useTonemap', tonemap);
+            const msg = [
+                `The ${f.path('data.useGamma')} properties of material ${f.asset(asset)} is`,
+                `no longer supported by the Editor and this has been switched to ${f.path('data.useTonemap')}`
+            ].join(' ');
+            editor.call('console:log:asset', asset, msg);
+        }
 
         if (!asset.get('data.cubeMapProjectionBox')) {
             asset.set('data.cubeMapProjectionBox', { center: [0, 0, 0], halfExtents: [0.5, 0.5, 0.5] });
@@ -163,12 +151,23 @@ editor.once('load', () => {
             asset.set('data.alphaToCoverage', false);
         }
 
+        if (!asset.has('data.twoSidedLighting')) {
+            asset.set('data.twoSidedLighting', false);
+        }
+
         if (!asset.has('data.opacityFadesSpecular')) {
             asset.set('data.opacityFadesSpecular', true);
         }
 
         if (!asset.has('data.alphaFade')) {
             asset.set('data.alphaFade', 1.0);
+        }
+
+        if (!asset.has('data.alphaDither') || asset.get('data.alphaDither') === null) {
+            const dithered =
+                (asset.get('data.opacityDither') ?? 'none') !== 'none' ||
+                (asset.get('data.opacityShadowDither') ?? 'none') !== 'none';
+            asset.set('data.alphaDither', dithered ? (asset.get('data.opacity') ?? 1.0) : 1.0);
         }
 
         // migrate anisotropy to anisotropyIntensity and anisotropyRotation
@@ -184,14 +183,14 @@ editor.once('load', () => {
         }
 
         // FIXME: bind the anisotropyIntensity and anisotropyRotation to anisotropy
-        const anisotropyLegacyConvert = (intensity, rotation) => {
-            return intensity * Math.sign(Math.cos(rotation * 2 * Math.PI / 180));
+        const anisotropyLegacyConvert = (intensity: number, rotation: number): number => {
+            return intensity * Math.sign(Math.cos((rotation * 2 * Math.PI) / 180));
         };
-        asset.on('data.anisotropyIntensity:set', (intensity) => {
+        asset.on('data.anisotropyIntensity:set', (intensity: number) => {
             const rotation = asset.get('data.anisotropyRotation') ?? 0;
             asset.set('data.anisotropy', anisotropyLegacyConvert(intensity, rotation));
         });
-        asset.on('data.anisotropyRotation:set', (rotation) => {
+        asset.on('data.anisotropyRotation:set', (rotation: number) => {
             const intensity = asset.get('data.anisotropyIntensity') ?? 0;
             asset.set('data.anisotropy', anisotropyLegacyConvert(intensity, rotation));
         });
@@ -284,8 +283,8 @@ editor.once('load', () => {
             asset.set('data.clearCoatNormalMapOffset', [0, 0]);
         }
 
-        // remove shader since physical material is now the default
-        if (asset.has('data.shader')) {
+        // NOTE: set shader to blinn if it is not already for engine v1
+        if (asset.get('data.shader') !== 'blinn') {
             const shader = asset.get('data.shader');
             asset.set('data.shader', 'blinn');
             if (shader !== 'blinn') {
@@ -300,7 +299,7 @@ editor.once('load', () => {
         // remove fresnelModel since it is now always set to schlick
         if (asset.has('data.fresnelModel')) {
             const fresnelModel = asset.get('data.fresnelModel');
-            asset.unset('data.fresnelModel');
+            unsetLocal(asset, 'data.fresnelModel');
             if (fresnelModel !== 2) {
                 const msg = [
                     `The ${f.path('data.fresnelModel')} property of material ${f.asset(asset)}`,
@@ -317,9 +316,9 @@ editor.once('load', () => {
     /**
      * Migration for texture assets
      *
-     * @param {Observer} asset - The texture asset to migrate
+     * @param asset - The texture asset to migrate
      */
-    const migrateTexture = (asset) => {
+    const migrateTexture = (asset: Observer) => {
         if (asset.get('source')) {
             return;
         }
@@ -329,7 +328,7 @@ editor.once('load', () => {
                 let alpha = asset.get('meta.alpha');
                 if (!alpha) {
                     const metaType = asset.get('meta.type');
-                    if ((metaType && metaType.toLowerCase() || '') === 'truecoloralpha') {
+                    if (((metaType && metaType.toLowerCase()) || '') === 'truecoloralpha') {
                         alpha = true;
                     }
                 }
@@ -391,13 +390,18 @@ editor.once('load', () => {
     /**
      * Migration for font assets
      *
-     * @param {Observer} asset - The font asset to migrate
+     * @param asset - The font asset to migrate
      */
-    const migrateFont = (asset) => {
+    const migrateFont = (asset: Observer) => {
         if (asset.get('source')) {
             return;
         }
         if (!asset.get('data')) {
+            return;
+        }
+
+        // referenced fonts keep intensity in the json descriptor; their data holds only the refs
+        if (isReferencedFont(asset)) {
             return;
         }
 
@@ -409,9 +413,9 @@ editor.once('load', () => {
     /**
      * Migration for script assets
      *
-     * @param {Observer} asset - The script asset to migrate
+     * @param asset - The script asset to migrate
      */
-    const migrateScript = (asset) => {
+    const migrateScript = (asset: Observer) => {
         if (!asset.get('data')) {
             return;
         }
@@ -424,12 +428,13 @@ editor.once('load', () => {
     /**
      * Migrate an asset
      *
-     * @param {Observer} asset - The asset to migrate
+     * @param asset - The asset to migrate
      */
-    const migrate = (asset) => {
+    const migrate = (asset: Observer) => {
         asset.history.enabled = false;
 
         const type = asset.get('type');
+        const tracked = trackMigration(`asset.${type}`, asset);
 
         if (!asset.has('i18n')) {
             asset.set('i18n', {});
@@ -451,6 +456,7 @@ editor.once('load', () => {
             migrateScript(asset);
         }
 
+        tracked();
         asset.history.enabled = true;
     };
 

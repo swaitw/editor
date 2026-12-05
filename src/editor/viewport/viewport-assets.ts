@@ -1,3 +1,9 @@
+import type { Observer } from '@playcanvas/observer';
+import type { Asset } from 'playcanvas';
+import { StandardMaterial, Vec2, Vec4 } from 'playcanvas';
+
+import { formatter as f } from '@/common/utils';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
     if (!app) {
@@ -8,13 +14,33 @@ editor.once('load', () => {
 
     editor.call('assets:registry:bind', assets);
 
+    // a failed load otherwise only reaches the devtools console and the asset silently doesn't show.
+    // log each distinct failure once per asset until it loads again
+    const failures = new Map<number, string>();
+    assets.on('error', (err: unknown, engineAsset: Asset) => {
+        const asset = editor.call('assets:get', engineAsset.id);
+        const reason = `${err instanceof Error ? err.message : err}`;
+        if (!asset || failures.get(engineAsset.id) === reason) {
+            return;
+        }
+        failures.set(engineAsset.id, reason);
+
+        const [uiMsg, verboseMsg] = f.parse(`Failed to load ${f.asset(asset)}: ${reason}`);
+        editor.call('console:error', uiMsg, verboseMsg, () => {
+            editor.call('selector:set', 'asset', [asset]);
+        });
+    });
+    assets.on('load', (engineAsset: Asset) => {
+        failures.delete(engineAsset.id);
+    });
+
     const regexFrameUpdate = /^data\.frames\.(\d+)/;
     const regexFrameRemove = /^data\.frames\.(\d+)$/;
     const regexSrgb = /^data\.srgb$/;
     const regexI18n = /^i18n\.[^.]+$/;
 
     // add assets to asset registry
-    editor.on('assets:add', (asset) => {
+    editor.on('assets:add', (asset: Observer) => {
         // do only for target assets
         if (asset.get('source')) {
             return;
@@ -31,13 +57,11 @@ editor.once('load', () => {
         });
 
         // when data is changed
-        asset.on('*:set', (path, value) => {
-
+        asset.on('*:set', (path: string, value: unknown) => {
             // handle i18n changes
             if (regexI18n.test(path)) {
                 const parts = path.split('.');
                 assetEngine.addLocalizedAssetId(parts[1], value);
-
             } else if (asset.get('type') === 'textureatlas') {
                 // handle frame changes for texture atlas
                 const match = path.match(regexFrameUpdate);
@@ -48,9 +72,9 @@ editor.once('load', () => {
                     if (assetEngine.resource) {
                         if (frame) {
                             assetEngine.resource.setFrame(frameKey, {
-                                rect: new pc.Vec4(frame.rect),
-                                pivot: new pc.Vec2(frame.pivot),
-                                border: new pc.Vec4(frame.border)
+                                rect: new Vec4(frame.rect),
+                                pivot: new Vec2(frame.pivot),
+                                border: new Vec4(frame.border)
                             });
                         }
                     }
@@ -67,7 +91,7 @@ editor.once('load', () => {
             editor.call('viewport:render');
         });
 
-        asset.on('*:unset', (path) => {
+        asset.on('*:unset', (path: string) => {
             if (regexI18n.test(path)) {
                 const parts = path.split('.');
                 assetEngine.removeLocalizedAssetId(parts[1]);
@@ -113,14 +137,14 @@ editor.once('load', () => {
     });
 
     // remove assets from asset registry
-    editor.on('assets:remove', (asset) => {
+    editor.on('assets:remove', (_asset: Observer) => {
         // re-render
         editor.call('viewport:render');
     });
 
     // patch update for materials to re-render the viewport
-    const update = pc.StandardMaterial.prototype.update;
-    pc.StandardMaterial.prototype.update = function () {
+    const update = StandardMaterial.prototype.update as (this: StandardMaterial) => void;
+    StandardMaterial.prototype.update = function (this: StandardMaterial): void {
         update.call(this);
         editor.call('viewport:render');
     };

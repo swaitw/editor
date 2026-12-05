@@ -1,16 +1,14 @@
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element, Canvas } from '@playcanvas/pcui';
+import { CurveSet } from 'playcanvas';
 
-import { CLASS_MULTIPLE_VALUES } from '../constants.ts';
-
-/**
- * @import { ElementArgs } from '@playcanvas/pcui';
- */
+import { CLASS_MULTIPLE_VALUES } from '../constants';
 
 const REGEX_KEYS = /keys/;
 const REGEX_TYPE = /type/;
 const CLASS_GRADIENT = 'pcui-gradient';
 
-function createCheckerboardPattern(context) {
+function createCheckerboardPattern(context: CanvasRenderingContext2D) {
     // create checkerboard pattern
     const canvas = document.createElement('canvas');
     const size = 24;
@@ -18,7 +16,7 @@ function createCheckerboardPattern(context) {
     canvas.width = size;
     canvas.height = size;
 
-    const ctx = canvas.getContext('2d');
+    const ctx = canvas.getContext('2d')!;
     ctx.fillStyle = '#';
     ctx.fillStyle = '#949a9c';
     ctx.fillRect(0, 0, halfSize, halfSize);
@@ -31,27 +29,46 @@ function createCheckerboardPattern(context) {
 }
 
 /**
- * @typedef GradientInputArgs
- * @property {number} [channels] - The number of color channels. Between 1 and 4.
+ * The arguments for the {@link GradientInput} constructor.
  */
+type GradientInputArgs = {
+    /** The number of color channels. Between 1 and 4. */
+    channels?: number;
+    /** The initial value */
+    value?: any;
+    /** If true the input will flash when changed */
+    renderChanges?: boolean;
+} & ElementArgs;
 
 /**
  * Shows a color gradient.
- *
- * @property {boolean} renderChanges If true the input will flash when changed.
  */
 class GradientInput extends Element {
-    /**
-     * Creates a new GradientInput.
-     *
-     * @param {GradientInputArgs & ElementArgs} args - The arguments.
-     */
-    constructor(args) {
-        args = Object.assign({
-            tabIndex: 0
-        }, args);
+    private _canvas: Canvas;
 
-        super(args);
+    private _checkerboardPattern: CanvasPattern | null;
+
+    private _resizeInterval: ReturnType<typeof setInterval> | null;
+
+    private _domEventKeyDown: (evt: KeyboardEvent) => void;
+
+    private _domEventFocus: (evt: FocusEvent) => void;
+
+    private _domEventBlur: (evt: FocusEvent) => void;
+
+    private _channels: number;
+
+    private _value: any;
+
+    renderChanges: boolean;
+
+    constructor(args: GradientInputArgs = {}) {
+        const elementArgs: GradientInputArgs = {
+            tabIndex: 0,
+            ...args
+        };
+
+        super(elementArgs);
 
         this.class.add(CLASS_GRADIENT);
 
@@ -60,7 +77,9 @@ class GradientInput extends Element {
         this._canvas.parent = this;
         this._canvas.on('resize', this._renderGradient.bind(this));
 
-        this._checkerboardPattern = createCheckerboardPattern(this._canvas.dom.getContext('2d'));
+        this._checkerboardPattern = createCheckerboardPattern(
+            (this._canvas.dom as HTMLCanvasElement).getContext('2d')!
+        );
 
         // make sure canvas is the same size as the container element
         // 20 times a second
@@ -98,7 +117,7 @@ class GradientInput extends Element {
         });
     }
 
-    _onKeyDown(evt) {
+    _onKeyDown(evt: KeyboardEvent) {
         // escape blurs the field
         if (evt.keyCode === 27) {
             this.blur();
@@ -115,18 +134,18 @@ class GradientInput extends Element {
         this._openGradientPicker();
     }
 
-    _onFocus(evt) {
+    _onFocus(evt: FocusEvent) {
         this.emit('focus');
     }
 
-    _onBlur(evt) {
+    _onBlur(evt: FocusEvent) {
         this.emit('blur');
     }
 
     _getDefaultValue() {
         return {
             type: 4,
-            keys: (new Array(this._channels)).fill([0, 0]),
+            keys: new Array(this._channels).fill([0, 0]),
             betweenCurves: false
         };
     }
@@ -144,7 +163,7 @@ class GradientInput extends Element {
         let evtPickerChanged = editor.on('picker:curve:change', this._onPickerChange.bind(this));
 
         // refreshing the value resets the picker
-        let evtRefreshPicker = this.on('change', (value) => {
+        let evtRefreshPicker = this.on('change', (value: any) => {
             editor.call('picker:gradient:set', [value]);
         });
 
@@ -157,7 +176,7 @@ class GradientInput extends Element {
         });
     }
 
-    _onPickerChange(paths, values) {
+    _onPickerChange(paths: string[], values: any) {
         const value = this.value || this._getDefaultValue();
 
         // TODO: this is all kinda hacky. We need to clear up
@@ -180,7 +199,7 @@ class GradientInput extends Element {
     }
 
     _renderGradient() {
-        const canvas = this._canvas.dom;
+        const canvas = this._canvas.dom as HTMLCanvasElement;
         const context = canvas.getContext('2d');
 
         const width = this._canvas.width;
@@ -198,7 +217,7 @@ class GradientInput extends Element {
 
         const rgba = [];
 
-        const curve = this.channels === 1 ? new pc.CurveSet([this.value.keys]) : new pc.CurveSet(this.value.keys);
+        const curve = this.channels === 1 ? new CurveSet([this.value.keys]) : new CurveSet(this.value.keys);
         curve.type = this.value.type;
 
         const precision = 2;
@@ -211,7 +230,7 @@ class GradientInput extends Element {
             const r = Math.round((rgba[0] || 0) * 255);
             const g = Math.round((rgba[1] || 0) * 255);
             const b = Math.round((rgba[2] || 0) * 255);
-            const a = this.channels === 4 ? (rgba[3] || 0) : 1;
+            const a = this.channels === 4 ? rgba[3] || 0 : 1;
 
             gradient.addColorStop(t / width, `rgba(${r}, ${g}, ${b}, ${a})`);
         }
@@ -242,7 +261,7 @@ class GradientInput extends Element {
         super.destroy();
     }
 
-    set channels(value) {
+    set channels(value: number) {
         if (this._channels === value) {
             return;
         }
@@ -259,7 +278,7 @@ class GradientInput extends Element {
         return this._channels;
     }
 
-    set value(value) {
+    set value(value: any) {
         // TODO: maybe we should check for equality
         // but since this value will almost always be set using
         // the picker it's not worth the effort
@@ -280,7 +299,7 @@ class GradientInput extends Element {
         return this._value;
     }
 
-    set values(values) {
+    set values(values: any[]) {
         // we do not support multiple values so just
         // add the multiple values class which essentially disables
         // the input

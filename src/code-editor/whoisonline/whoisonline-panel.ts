@@ -1,6 +1,7 @@
 import { Container, Element } from '@playcanvas/pcui';
 
-import { tooltip, tooltipSimpleItem } from '../../common/tooltips.ts';
+import { backend } from '@/common/backend';
+import { tooltip, tooltipSimpleItem } from '@/common/tooltips';
 
 editor.once('load', () => {
     const panel = editor.call('layout.top');
@@ -13,9 +14,8 @@ editor.once('load', () => {
     const itemsIndex = {};
     const tooltips = {};
 
-    const createItem = function (id) {
+    const createItem = function (id: string) {
         const link = document.createElement('a');
-        link.href = `/${id}`;
         link.target = '_blank';
 
         const img = new Image();
@@ -23,7 +23,7 @@ editor.once('load', () => {
             item.style.borderColor = editor.call('users:color', id, 'hex');
         };
 
-        img.src = `/api/users/${id}/thumbnail?size=28`;
+        img.src = `${config.url.api}/users/${id}/thumbnail?size=28`;
         link.appendChild(img);
 
         const item = new Element({
@@ -33,8 +33,11 @@ editor.once('load', () => {
 
         wioPanel.append(item);
 
-        editor.call('users:loadOne', id, (user) => {
-            link.href = `/user/${user.username}`;
+        editor.call('users:loadOne', id, (user: { id: string; name: string; color: string }) => {
+            const { pages } = backend();
+            if (pages) {
+                link.href = pages.user(user.username);
+            }
 
             tooltips[id] = tooltipSimpleItem({
                 text: user.username
@@ -47,8 +50,7 @@ editor.once('load', () => {
         });
     };
 
-
-    editor.on('whoisonline:add', (assetId, userId) => {
+    editor.on('whoisonline:add', (assetId: string, userId: string) => {
         // check if this is the focused document
         if (editor.call('documents:getFocused') !== assetId || itemsIndex[userId]) {
             return;
@@ -57,7 +59,7 @@ editor.once('load', () => {
         createItem(userId);
     });
 
-    editor.on('whoisonline:remove', (assetId, userId) => {
+    editor.on('whoisonline:remove', (assetId: string, userId: string) => {
         // check if this is the focused document
         const focused = editor.call('documents:getFocused');
         if (focused && focused !== assetId) {
@@ -77,7 +79,7 @@ editor.once('load', () => {
     });
 
     // when we change documents reset whoisonline panel
-    editor.on('documents:focus', (id) => {
+    editor.on('documents:focus', (id: string) => {
         const whoisonline = editor.call('whoisonline:get', id);
 
         // clear old

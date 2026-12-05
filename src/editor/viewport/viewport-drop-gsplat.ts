@@ -1,4 +1,7 @@
-import { Entity } from '@playcanvas/editor-api';
+import { BoundingBox, Entity as PcEntity, Vec3 } from 'playcanvas';
+
+import { config } from '@/editor/config';
+import { Entity } from '@/editor-api';
 
 editor.once('load', () => {
     const canvas = editor.call('viewport:canvas');
@@ -11,14 +14,14 @@ editor.once('load', () => {
         return;
     } // webgl not available
 
-    const aabb = new pc.BoundingBox();
-    const vecA = new pc.Vec3();
-    const vecB = new pc.Vec3();
-    const vecC = new pc.Vec3();
+    const aabb = new BoundingBox();
+    const vecA = new Vec3();
+    const vecB = new Vec3();
+    const vecC = new Vec3();
 
     editor.call('drop:target', {
         ref: canvas,
-        filter: function (type, data) {
+        filter: function (type: string, data: { id: string | number } | { ids: string[] }): boolean {
             if (type === 'asset.gsplat') {
                 const asset = app.assets.get(data.id);
                 if (asset) {
@@ -29,7 +32,8 @@ editor.once('load', () => {
 
             if (type === 'assets') {
                 for (let i = 0; i < data.ids.length; i++) {
-                    const asset = editor.call('assets:get', data.ids[i]);
+                    const id = data.ids[i];
+                    const asset = editor.call('assets:get', id);
                     if (!asset) {
                         return false;
                     }
@@ -40,7 +44,8 @@ editor.once('load', () => {
                 }
 
                 for (let i = 0; i < data.ids.length; i++) {
-                    const asset = app.assets.get(data.ids[i]);
+                    const id = data.ids[i];
+                    const asset = app.assets.get(id);
                     if (asset) {
                         app.assets.load(asset);
                     }
@@ -49,7 +54,7 @@ editor.once('load', () => {
                 return true;
             }
         },
-        drop: function (type, data) {
+        drop: function (type: string, data: { id: string } | { ids: string[] }) {
             if (!config.scene.id) {
                 return;
             }
@@ -63,7 +68,8 @@ editor.once('load', () => {
                 }
             } else if (type === 'assets') {
                 for (let i = 0; i < data.ids.length; i++) {
-                    const asset = editor.call('assets:get', parseInt(data.ids[i], 10));
+                    const id = data.ids[i];
+                    const asset = editor.call('assets:get', parseInt(id, 10));
                     if (asset && asset.get('type') === 'gsplat') {
                         assets.push(asset);
                     }
@@ -87,11 +93,12 @@ editor.once('load', () => {
 
             // calculate aabb
             let first = true;
-            const gsplatAabb = new pc.BoundingBox();
+            const gsplatAabb = new BoundingBox();
             for (let i = 0; i < assets.length; i++) {
-                const assetEngine = app.assets.get(assets[i].get('id'));
+                const asset = assets[i];
+                const assetEngine = app.assets.get(asset.get('id'));
                 if (assetEngine?.resource) {
-                    assetEngine.resource.splatData.calcAabb(gsplatAabb);
+                    assetEngine.resource.gsplatData.calcAabb(gsplatAabb);
                     if (first) {
                         first = false;
                         aabb.copy(gsplatAabb);
@@ -113,11 +120,11 @@ editor.once('load', () => {
             const ctrlDown = editor.call('hotkey:ctrl');
 
             if (ctrlDown) {
-                vecA.copy(camera.forward).scale(aabb.halfExtents.length() * 2.2);
+                vecA.copy(camera.forward).mulScalar(aabb.halfExtents.length() * 2.2);
                 vecB.copy(camera.getPosition()).add(vecA);
                 vecC.copy(vecB).sub(aabb.center);
 
-                const tmp = new pc.Entity();
+                const tmp = new PcEntity();
                 parent.observer.entity.addChild(tmp);
                 tmp.setPosition(vecC);
                 vecC.copy(tmp.getLocalPosition());
@@ -132,25 +139,30 @@ editor.once('load', () => {
             }
 
             for (let i = 0; i < assets.length; i++) {
+                const asset = assets[i];
                 const component = editor.call('components:getDefault', 'gsplat');
-                component.asset = parseInt(assets[i].get('id'), 10);
+                component.asset = parseInt(asset.get('id'), 10);
 
-                let name = assets[i].get('name');
+                let name = asset.get('name');
                 if (/\.ply$/i.test(name)) {
                     name = name.slice(0, -4) || 'Untitled';
                 }
 
                 // new entity
-                const entity = editor.api.globals.entities.create(/** @type {any} */ ({
-                    parent: parent,
-                    name: name,
-                    position: [vecC.x, vecC.y, vecC.z],
-                    components: {
-                        gsplat: component
+                const entity = editor.api.globals.entities.create(
+                    {
+                        parent: parent,
+                        name: name,
+                        position: [vecC.x, vecC.y, vecC.z],
+                        rotation: [0, 0, 180],
+                        components: {
+                            gsplat: component
+                        }
+                    } as any,
+                    {
+                        history: false
                     }
-                }), {
-                    history: false
-                });
+                );
 
                 entities.push(entity);
                 data.push(entity.json());

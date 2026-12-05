@@ -1,4 +1,7 @@
-import { ThumbnailRenderer } from './thumbnail-renderer.ts';
+import type { Observer } from '@playcanvas/observer';
+import { Application, BoundingBox, Color, Entity, FOG_NONE, StandardMaterial } from 'playcanvas';
+
+import { ThumbnailRenderer } from './thumbnail-renderer';
 
 let sceneInitialized = false;
 
@@ -15,36 +18,35 @@ const scene = {
 
 function initializeScene() {
     // material
-    scene.material = new pc.StandardMaterial();
+    scene.material = new StandardMaterial();
     scene.material.useSkybox = false;
     scene.material.useFog = false;
 
-    scene.aabb = new pc.BoundingBox();
+    scene.aabb = new BoundingBox();
 
     // render entity
     // don't set rootBone, this renders the mesh without skinning (and does not need the hierarchy)
-    scene.renderEntity = new pc.Entity('previewRenderEntity');
+    scene.renderEntity = new Entity('previewRenderEntity');
     scene.renderEntity.addComponent('render', {
         type: 'asset'
     });
 
     // light
-    scene.lightEntity = new pc.Entity();
+    scene.lightEntity = new Entity();
     scene.lightEntity.addComponent('light', {
         type: 'directional',
         layers: []
     });
     scene.lightEntity.setLocalEulerAngles(45, 135, 0);
 
-
     // camera
-    scene.cameraOrigin = new pc.Entity();
+    scene.cameraOrigin = new Entity();
 
-    scene.cameraEntity = new pc.Entity();
+    scene.cameraEntity = new Entity();
     scene.cameraEntity.addComponent('camera', {
         nearClip: 0.01,
         farClip: 32,
-        clearColor: new pc.Color(41 / 255, 53 / 255, 56 / 255, 0.0),
+        clearColor: new Color(41 / 255, 53 / 255, 56 / 255, 0.0),
         frustumCulling: false,
         layers: []
     });
@@ -52,7 +54,7 @@ function initializeScene() {
     scene.cameraOrigin.addChild(scene.cameraEntity);
 
     // All preview objects live under this root
-    scene.previewRoot = new pc.Entity();
+    scene.previewRoot = new Entity();
     scene.previewRoot.enabled = true;
     scene.previewRoot.addChild(scene.renderEntity);
     scene.previewRoot.addChild(scene.lightEntity);
@@ -64,7 +66,25 @@ function initializeScene() {
 }
 
 class RenderThumbnailRenderer extends ThumbnailRenderer {
-    constructor(asset, canvas) {
+    _asset: Observer | null;
+
+    _canvas: HTMLCanvasElement | null;
+
+    _queueRenderHandler: () => void;
+
+    _watch: unknown;
+
+    _materialWatches: Record<string, unknown>;
+
+    _rotationX: number;
+
+    _rotationY: number;
+
+    _queuedRender: boolean;
+
+    _frameRequest: number | null;
+
+    constructor(asset: Observer, canvas: HTMLCanvasElement) {
         super();
 
         this._asset = asset;
@@ -89,7 +109,7 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
     }
 
     _watchMaterials() {
-        const app = pc.Application.getApplication();
+        const app = Application.getApplication();
 
         let containerAssetId;
         let containerAsset;
@@ -118,16 +138,21 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
             return;
         }
 
-        const firstMeshInstanceIndex = model.meshInstances.findIndex(a => a.node.name === this._asset.get('name'));
+        const firstMeshInstanceIndex = model.meshInstances.findIndex((a) => a.node.name === this._asset.get('name'));
         const meshInstanceCount = this._asset.get('meta.meshInstances');
-        const meshInstanceMaterialMappings = materialMappings.slice(firstMeshInstanceIndex, firstMeshInstanceIndex + meshInstanceCount);
-        const materialAssets = meshInstanceMaterialMappings.map((m, i) => {
+        const meshInstanceMaterialMappings = materialMappings.slice(
+            firstMeshInstanceIndex,
+            firstMeshInstanceIndex + meshInstanceCount
+        );
+        const materialAssets = meshInstanceMaterialMappings.map((m: any, i: number) => {
             // TODO we shouldn't rely on a material having a specific name here. Ideally we'd have access to material id's here
             const materialName = containerObserver.get(`meta.materials.${m}.name`);
-            const materialObserverResult = editor.call('assets:find', (a) => {
-                return a.get('source_asset_id') === containerObserver.get('id').toString() &&
+            const materialObserverResult = editor.call('assets:find', (a: any) => {
+                return (
+                    a.get('source_asset_id') === containerObserver.get('id').toString() &&
                     a.get('name') === materialName &&
-                    a.get('type') === 'material';
+                    a.get('type') === 'material'
+                );
             });
 
             if (materialObserverResult.length === 0) {
@@ -141,12 +166,12 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
         scene.renderEntity.render.materialAssets = materialAssets;
 
         for (const id in this._materialWatches) {
-            if (!materialAssets.find(m => parseInt(m.id, 10) === parseInt(id, 10))) {
+            if (!materialAssets.find((m) => parseInt(m.id, 10) === parseInt(id, 10))) {
                 this._unwatchMaterial(id);
             }
         }
 
-        materialAssets.forEach((asset) => {
+        materialAssets.forEach((asset: Observer) => {
             if (asset === scene.material) {
                 return;
             }
@@ -157,7 +182,7 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
         });
     }
 
-    _watchMaterial(id) {
+    _watchMaterial(id: number) {
         const material = editor.call('assets:get', id);
         if (material) {
             this._materialWatches[id] = editor.call('assets:material:watch', {
@@ -169,7 +194,7 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
         }
     }
 
-    _unwatchMaterial(id) {
+    _unwatchMaterial(id: number) {
         const material = editor.call('assets:get', id);
         if (material) {
             editor.call('assets:material:unwatch', material, this._materialWatches[id]);
@@ -193,7 +218,10 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
         });
     }
 
-    render(rotationX = -15, rotationY = 45) {
+    render(rotationX?: number, rotationY?: number) {
+        rotationX = rotationX === undefined ? -15 : rotationX;
+        rotationY = rotationY === undefined ? 45 : rotationY;
+
         this._queuedRender = false;
 
         if (!this._asset) {
@@ -205,7 +233,7 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
             return;
         }
 
-        const app = pc.Application.getApplication();
+        const app = Application.getApplication();
         const renderAsset = app.assets.get(this._asset.get('id'));
         if (!renderAsset) {
             return;
@@ -247,16 +275,17 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
         // generate aabb for render
         const meshInstances = scene.renderEntity.render.meshInstances;
         for (let i = 0; i < meshInstances.length; i++) {
+            const meshInstance = meshInstances[i];
             // initialize any skin instance
-            if (meshInstances[i].skinInstance) {
-                meshInstances[i].skinInstance.updateMatrices(meshInstances[i].node);
+            if (meshInstance.skinInstance) {
+                meshInstance.skinInstance.updateMatrices(meshInstance.node);
             }
 
             if (first) {
                 first = false;
-                scene.aabb.copy(meshInstances[i].aabb);
+                scene.aabb.copy(meshInstance.aabb);
             } else {
-                scene.aabb.add(meshInstances[i].aabb);
+                scene.aabb.add(meshInstance.aabb);
             }
         }
 
@@ -295,7 +324,7 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
 
         // disable fog
         const backupFogType = app.scene.fog.type;
-        app.scene.fog.type = pc.FOG_NONE;
+        app.scene.fog.type = FOG_NONE;
 
         app.renderComposition(layerComposition);
 
@@ -312,7 +341,11 @@ class RenderThumbnailRenderer extends ThumbnailRenderer {
 
         // render to canvas
         const ctx = this._canvas.getContext('2d');
-        ctx.putImageData(new ImageData(rt.pixelsClamped, width, height), (this._canvas.width - width) / 2, (this._canvas.height - height) / 2);
+        ctx.putImageData(
+            new ImageData(rt.pixelsClamped, width, height),
+            (this._canvas.width - width) / 2,
+            (this._canvas.height - height) / 2
+        );
 
         layer.removeLight(scene.lightEntity.light);
         layer.removeCamera(scene.cameraEntity.camera);

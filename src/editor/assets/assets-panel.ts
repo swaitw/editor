@@ -1,4 +1,6 @@
-import { AssetPanel } from './asset-panel.ts';
+import { config } from '@/editor/config';
+
+import { AssetPanel } from './asset-panel';
 
 editor.once('load', () => {
     const assetsPanel = editor.call('layout.assets');
@@ -29,11 +31,14 @@ editor.once('load', () => {
         assetsPanel.assets = null;
     });
 
-
     editor.method('assets:panel:currentFolder', (asset) => {
         if (asset === undefined) {
             // special case for legacy scripts
-            if (config.project.settings.useLegacyScripts && assetsPanel.currentFolder && assetsPanel.currentFolder.get('id') === AssetPanel.LEGACY_SCRIPTS_ID) {
+            if (
+                config.project.settings.useLegacyScripts &&
+                assetsPanel.currentFolder &&
+                assetsPanel.currentFolder.get('id') === AssetPanel.LEGACY_SCRIPTS_ID
+            ) {
                 return 'scripts';
             }
 
@@ -47,12 +52,16 @@ editor.once('load', () => {
         assetsPanel.progressBar.value = progress * 100;
     });
 
-    // // select all hotkey
-    // // ctrl + a
+    // select all hotkey
+    // ctrl + a
     editor.call('hotkey:register', 'asset:select-all', {
         key: 'a',
         ctrl: true,
         callback: () => {
+            if (editor.call('selector:type') !== 'asset') {
+                return;
+            }
+
             const assets = assetsPanel.visibleAssets;
 
             if (assets.length) {

@@ -1,9 +1,11 @@
+import { PROJECTION_PERSPECTIVE, Vec2 } from 'playcanvas';
+
 editor.once('viewport:load', (app) => {
     // Looking around with right mouse button
 
     let looking = false;
     const sensitivity = 0.2;
-    const vecA = new pc.Vec2();
+    const vecA = new Vec2();
     let lookCamera;
 
     let pitch = 0;
@@ -15,9 +17,10 @@ editor.once('viewport:load', (app) => {
         }
 
         editor.call('camera:focus:stop');
+        editor.call('camera:viewcube:stop');
         const camera = editor.call('camera:current');
 
-        if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+        if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
             looking = true;
             lookCamera = camera;
             editor.call('camera:history:start', lookCamera);
@@ -25,7 +28,7 @@ editor.once('viewport:load', (app) => {
             // pitch
             const x = Math.cos(Math.asin(camera.forward.y));
             vecA.set(x, camera.forward.y).normalize();
-            pitch =  Math.max(-89.99, Math.min(89.99, Math.atan2(vecA.y, vecA.x) / (Math.PI / 180)));
+            pitch = Math.max(-89.99, Math.min(89.99, Math.atan2(vecA.y, vecA.x) / (Math.PI / 180)));
 
             // yaw
             vecA.set(camera.forward.x, -camera.forward.z).normalize();
@@ -51,7 +54,7 @@ editor.once('viewport:load', (app) => {
 
         const camera = editor.call('camera:current');
 
-        if (camera.camera.projection !== pc.PROJECTION_PERSPECTIVE) {
+        if (camera.camera.projection !== PROJECTION_PERSPECTIVE) {
             return;
         }
 

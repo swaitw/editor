@@ -1,8 +1,13 @@
+import { config } from '@/editor/config';
+
 editor.once('load', () => {
     const panel = editor.call('chat:panel');
     let number = 0;
 
-    editor.on('visibility', (state) => {
+    // the server renders the title from the escaped name, so it shows entities like &amp;
+    editor.call('notify:title', `${config.project.name} | Editor`);
+
+    editor.on('visibility', (state: boolean) => {
         if (state) {
             number = 0;
             editor.call('notify:title', `${config.project.name} | Editor`);
@@ -14,7 +19,7 @@ editor.once('load', () => {
         }
     });
 
-    editor.on('chat:post', (type, msg, element) => {
+    editor.on('chat:post', (type: string | number, msg: string, element: HTMLElement) => {
         editor.call('notify:permission');
 
         const granted = editor.call('localStorage:get', 'editor:notifications:chat');
@@ -39,8 +44,8 @@ editor.once('load', () => {
             title = 'System Message';
         } else if (typeof type === 'number') {
             const user = editor.call('users:get', type);
-            title = `Message from ${user && (`@${user.username}`) || 'a user'}`;
-            icon = `/api/users/${user.id}/thumbnail?size=128`;
+            title = `Message from ${(user && `@${user.username}`) || 'a user'}`;
+            icon = `${config.url.api}/users/${user.id}/thumbnail?size=128`;
         }
 
         editor.call('notify', {

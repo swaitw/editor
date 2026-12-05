@@ -1,15 +1,22 @@
-import { BaseSettingsPanel } from './base.ts';
-import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from '../../../core/constants.ts';
+import type { EventHandle } from '@playcanvas/observer';
+import type { SelectInput } from '@playcanvas/pcui';
+import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from 'playcanvas';
+
+import type { Attribute } from '../attribute.type.d';
+
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+
+type BatchGroupItemArgs = {
+    id: string | number;
+    onRemove: () => void;
+} & BaseSettingsPanelArgs;
 
 /**
- * @import { Attribute } from '../attribute.type.d.ts'
+ * @param args - The attribute args
+ * @returns - The attributes
  */
-
-/**
- * @param {object} args - The attribute args
- * @returns {Attribute[]} - The attributes
- */
-const ATTRIBUTES = args => [
+const ATTRIBUTES = (args: { id: string | number }): Attribute[] => [
     {
         observer: 'projectSettings',
         label: 'Name',
@@ -53,18 +60,19 @@ const ATTRIBUTES = args => [
 ];
 
 class BatchGroupsSettingsPanelItem extends BaseSettingsPanel {
-    constructor(args) {
+    declare id: string;
+
+    _evts: EventHandle[] = [];
+
+    constructor(args: BatchGroupItemArgs) {
         args = Object.assign({}, args);
         args.attributes = ATTRIBUTES(args);
         args.removable = true;
         args.hideIcon = true;
 
         super(args);
-        this._args = args;
-        this._projectSettings = this._args.projectSettings;
 
         const evtRemove = this.on('click:remove', args.onRemove);
-        this._evts = [];
 
         this.once('destroy', () => {
             evtRemove.unbind();
@@ -75,21 +83,27 @@ class BatchGroupsSettingsPanelItem extends BaseSettingsPanel {
 
         this._updateLayerOptions();
 
-        this._evts.push(this._projectSettings.on(`batchGroups.${this._args.id}.name:set`, (value) => {
-            this.headerText = value;
-        }));
+        this._evts.push(
+            this._projectSettings.on(`batchGroups.${this._args.id}.name:set`, (value) => {
+                this.headerText = value;
+            })
+        );
 
-        this._evts.push(this._projectSettings.on('*:set', (path) => {
-            if (path.includes('layers')) {
-                this._updateLayerOptions();
-            }
-        }));
+        this._evts.push(
+            this._projectSettings.on('*:set', (path) => {
+                if (path.includes('layers')) {
+                    this._updateLayerOptions();
+                }
+            })
+        );
 
-        this._evts.push(this._projectSettings.on('*:unset', (path) => {
-            if (path.includes('layers')) {
-                this._updateLayerOptions();
-            }
-        }));
+        this._evts.push(
+            this._projectSettings.on('*:unset', (path) => {
+                if (path.includes('layers')) {
+                    this._updateLayerOptions();
+                }
+            })
+        );
     }
 
     _updateLayerOptions() {
@@ -102,7 +116,8 @@ class BatchGroupsSettingsPanelItem extends BaseSettingsPanel {
                 });
             }
         }
-        this._attributesInspector.getField(`batchGroups.${this._args.id}.layers`).options = layerOptions;
+        (this._attributesInspector.getField(`batchGroups.${this._args.id}.layers`) as SelectInput).options =
+            layerOptions;
     }
 }
 

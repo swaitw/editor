@@ -1,29 +1,21 @@
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
+
+import type { AttributeReference, LegacyAttributeReference } from './reference.type';
 
 editor.once('load', () => {
     const root = editor.call('layout.root');
     const panel = editor.call('layout.attributes');
 
-    /**
-     * @type {Set<string>}
-     */
-    const legacyMissing = new Set();
-    /**
-     * @type {Record<string, LegacyAttributeReference>}
-     */
-    const legacyReferenceIndex = {};
+    const legacyMissing = new Set<string>();
+    const legacyReferenceIndex: Record<string, LegacyAttributeReference> = {};
 
+    const referenceIndex: Record<string, AttributeReference> = {};
 
-    /**
-     * @type {Record<string, AttributeReference> }
-     */
-    const referenceIndex = {};
-
-    const sanitize = function (str) {
+    const sanitize = function (str: string) {
         return str.replace(/</g, '&lt;').replace(/>/g, '&gt;');
     };
 
-    editor.method('attributes:reference:add', (/** @type {AttributeReference} */ attr) => {
+    editor.method('attributes:reference:add', (attr: AttributeReference) => {
         referenceIndex[attr.name] = attr;
     });
 
@@ -35,7 +27,7 @@ editor.once('load', () => {
         return referenceIndex[name];
     });
 
-    editor.method('attributes:reference:addLegacy', (/** @type {LegacyAttributeReference} */ attr) => {
+    editor.method('attributes:reference:addLegacy', (attr: LegacyAttributeReference) => {
         legacyReferenceIndex[attr.name] = editor.call('attributes:reference', attr);
     });
 
@@ -60,8 +52,8 @@ editor.once('load', () => {
         return tooltip;
     });
 
-    editor.method('attributes:reference', (/** @type {LegacyAttributeReference} */ attr) => {
-        const tooltip = new LegacyTooltip({
+    editor.method('attributes:reference', (attr: LegacyAttributeReference) => {
+        const tooltip = new TooltipHandle({
             align: 'right'
         });
         tooltip.hoverable = true;
@@ -76,8 +68,18 @@ editor.once('load', () => {
         }
         if (attr.description) {
             let description = sanitize(attr.description);
-            description = description.replace(/\n/g, '<br />'); // new lines
             description = description.replace(/&lt;b&gt;/g, '<b>').replace(/&lt;\/b&gt;/g, '</b>'); // bold
+            description = description.replace(/&lt;ul&gt;/g, '<ul>').replace(/&lt;\/ul&gt;/g, '</ul>'); // lists
+            description = description.replace(/&lt;li&gt;/g, '<li>').replace(/&lt;\/li&gt;/g, '</li>'); // list items
+            description = description.replace(/&lt;code&gt;/g, '<code>').replace(/&lt;\/code&gt;/g, '</code>'); // code
+            description = description.replace(/\n/g, '<br />'); // new lines
+            // Clean up line breaks around list elements
+            description = description.replace(/<br \/>\s*<ul>/g, '<ul>');
+            description = description.replace(/<ul><br \/>/g, '<ul>');
+            description = description.replace(/<br \/>\s*<\/ul>/g, '</ul>');
+            description = description.replace(/<\/ul><br \/>/g, '</ul>');
+            description = description.replace(/<br \/>\s*<li>/g, '<li>');
+            description = description.replace(/<\/li><br \/>/g, '</li>');
             tooltip.html += `<p>${description}</p>`;
         }
         if (attr.url) {
@@ -87,19 +89,26 @@ editor.once('load', () => {
         let timerHover = null;
         let timerBlur = null;
 
-        tooltip.attach = function (/** @type {{ target, element, panel }} */ args) {
+        (tooltip as any).attach = function (args: { target?: any; element?: HTMLElement; panel?: any }) {
             let target = args.target;
-            let element = args.element;
-            let targetPanel = args.panel || panel;
-            targetPanel = targetPanel.dom || targetPanel.element;
+            let element = args.element || target?.element || target?.dom || target;
+            let targetPanel: any = args.panel || panel;
+            targetPanel = targetPanel.dom || targetPanel.element || targetPanel;
+
+            if (!target || !element) {
+                return;
+            }
 
             const show = function () {
                 if (!target || target.hidden) {
                     return;
                 }
                 // fix top offset for new framework
-                const topOffset = (element.ui instanceof Element ? 6 : 16);
-                tooltip.position(targetPanel.getBoundingClientRect().left, element.getBoundingClientRect().top + topOffset);
+                const topOffset = (element as any).ui instanceof Element ? 6 : 16;
+                tooltip.position(
+                    targetPanel.getBoundingClientRect().left,
+                    element.getBoundingClientRect().top + topOffset
+                );
                 tooltip.hidden = false;
             };
 

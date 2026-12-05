@@ -1,70 +1,92 @@
-import { handleCallback } from '../../../common/utils.ts';
-import { MERGE_STATUS_APPLY_ENDED } from '../../../core/constants.ts';
+import { service } from '@/common/supports';
+import { handleCallback } from '@/common/utils';
+import { MERGE_STATUS_APPLY_ENDED } from '@/core/constants';
+import { config } from '@/editor/config';
+import { withParams } from '@/editor/pickers/picker-url';
 
 editor.once('load', () => {
     let currentCheckpointBeingCreated = null;
 
     const overlayBranchSwitched = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Refreshing browser window...',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Branch switched',
+        message: 'Refreshing browser',
+        status: 'success'
     });
 
     const overlayCreatingCheckpoint = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Please wait while the checkpoint is being created.',
-        icon: editor.call('picker:versioncontrol:svg:spinner', 50)
+        title: 'Creating checkpoint',
+        message: 'This may take a few seconds.',
+        status: 'loading',
+        loading: true
     });
 
     const overlayRestoringCheckpoint = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Please wait while the checkpoint is restored.',
-        icon: editor.call('picker:versioncontrol:svg:spinner', 50)
+        title: 'Restoring checkpoint',
+        message: 'This may take a few seconds.',
+        status: 'loading',
+        loading: true
     });
 
     const overlayCheckpointRestored = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Refreshing browser window...',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Checkpoint restored',
+        message: 'Refreshing browser',
+        status: 'success'
     });
 
     const overlayHardResetInProgress = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Please wait while hard reset to checkpoint is in progress.',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Performing hard reset',
+        message: 'This may take a few seconds.',
+        status: 'loading',
+        loading: true
     });
 
     const overlayHardResetDone = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Refreshing browser window...',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Hard reset complete',
+        message: 'Refreshing browser',
+        status: 'success'
     });
 
     const overlayBranchClosed = editor.call('picker:versioncontrol:createOverlay', {
-        title: 'This branch has been closed.',
-        message: 'Switching to main branch...',
-        icon: editor.call('picker:versioncontrol:svg:spinner', 50)
+        title: 'Branch closed',
+        message: 'Switching to main branch',
+        status: 'loading',
+        loading: true
     });
 
     const overlayMergeStopped = editor.call('picker:versioncontrol:createOverlay', {
-        message: 'Refreshing browser...',
-        icon: editor.call('picker:versioncontrol:svg:error', 50)
+        title: 'Merge force stopped',
+        message: 'Refreshing browser',
+        status: 'error'
+    });
+
+    const overlayMergeCompleting = editor.call('picker:versioncontrol:createOverlay', {
+        title: 'Completing merge',
+        message: 'This may take a few seconds.',
+        status: 'loading',
+        loading: true
     });
 
     const overlayMergeCompleted = editor.call('picker:versioncontrol:createOverlay', {
-        title: 'Merge completed.',
-        message: 'Refreshing browser...',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Merge completed',
+        message: 'Refreshing browser',
+        status: 'success'
     });
 
     const overlayDeletingBranch = editor.call('picker:versioncontrol:createOverlay', {
         title: 'Deleting branch',
-        message: 'Please wait while this branch is being deleted.',
-        icon: editor.call('picker:versioncontrol:svg:spinner', 50)
+        message: 'This may take a few seconds.',
+        status: 'loading',
+        loading: true
     });
 
     const overlayDeletedBranch = editor.call('picker:versioncontrol:createOverlay', {
-        title: 'This branch has been deleted.',
-        message: 'Refreshing browser window...',
-        icon: editor.call('picker:versioncontrol:svg:completed', 50)
+        title: 'Branch deleted',
+        message: 'Refreshing browser',
+        status: 'success'
     });
 
     // don't let the user's full name be too big
-    const truncateFullName = function (fullName) {
+    const truncateFullName = function (fullName: string) {
         return fullName.length > 36 ? `${fullName.substring(0, 33)}...` : fullName;
     };
 
@@ -73,22 +95,26 @@ editor.once('load', () => {
     // refresh to the Project URL. If the scene exists then just refresh the browser window
     const refresh = function () {
         setTimeout(() => {
+            // reload without the open section, so the picker doesn't reopen over the new branch
+            const url = new URL(withParams(location.href, { tab: null }));
+            const reload = () => (url.href === location.href ? location.reload() : location.replace(url.href));
+
             if (config.scene && config.scene.id) {
                 editor.call('scenes:get', config.scene.id, (err, data) => {
                     if (err || !data) {
-                        window.location.href = `/editor/project/${config.project.id}${window.location.search}`;
+                        window.location.href = `/editor/project/${config.project.id}${url.search}`;
                     } else {
-                        window.location.reload();
+                        reload();
                     }
                 });
             } else {
-                window.location.reload();
+                reload();
             }
         }, 1000);
     };
 
     // show overlay when branch ended
-    editor.on('messenger:branch.createEnded', (data) => {
+    editor.on('messenger:branch.createEnded', (data: Record<string, unknown>) => {
         if (data.status === 'error' || data.user_id !== config.self.id) {
             return;
         }
@@ -101,19 +127,21 @@ editor.once('load', () => {
     });
 
     // show overlay when the branch of this user has been changed
-    editor.on('messenger:branch.switch', (data) => {
+    editor.on('messenger:branch.switch', (data: Record<string, unknown>) => {
         if (data.project_id !== config.project.id) {
             return;
         }
 
         config.self.branch.id = data.branch_id;
+        // Update API branch ID so refresh() checks if scene exists in the new branch
+        editor.api.globals.branchId = data.branch_id;
         overlayBranchSwitched.setTitle(`Switched to branch "${data.name}"`);
         overlayBranchSwitched.hidden = false;
         refresh();
     });
 
     // Show overlay when checkpoint started being created
-    editor.on('messenger:checkpoint.createStarted', (data) => {
+    editor.on('messenger:checkpoint.createStarted', (data: Record<string, unknown>) => {
         if (data.branch_id !== config.self.branch.id) {
             return;
         }
@@ -143,7 +171,9 @@ editor.once('load', () => {
         if (data.branch_id !== config.self.branch.id) {
             return;
         }
-        overlayRestoringCheckpoint.setTitle(`${truncateFullName(data.user_full_name)} is restoring checkpoint ${data.checkpoint_id.substring(0, 7)}`);
+        overlayRestoringCheckpoint.setTitle(
+            `${truncateFullName(data.user_full_name)} is restoring checkpoint ${data.checkpoint_id.substring(0, 7)}`
+        );
         overlayRestoringCheckpoint.hidden = false;
     });
 
@@ -154,7 +184,9 @@ editor.once('load', () => {
         }
         if (data.status === 'success') {
             overlayRestoringCheckpoint.hidden = true;
-            overlayCheckpointRestored.setTitle(`${truncateFullName(data.user_full_name)} restored checkpoint ${data.checkpoint_id.substring(0, 7)}`);
+            overlayCheckpointRestored.setTitle(
+                `${truncateFullName(data.user_full_name)} restored checkpoint ${data.checkpoint_id.substring(0, 7)}`
+            );
             overlayCheckpointRestored.hidden = false;
             refresh();
         } else {
@@ -192,7 +224,9 @@ editor.once('load', () => {
         if (data.branch_id !== config.self.branch.id) {
             return;
         }
-        overlayHardResetInProgress.setTitle(`${truncateFullName(data.user_full_name)} is hard resetting to checkpoint ${data.checkpoint_id.substring(0, 7)}`);
+        overlayHardResetInProgress.setTitle(
+            `${truncateFullName(data.user_full_name)} is hard resetting to checkpoint ${data.checkpoint_id.substring(0, 7)}`
+        );
         overlayHardResetInProgress.hidden = false;
     });
 
@@ -203,7 +237,9 @@ editor.once('load', () => {
         }
         if (data.status === 'success') {
             overlayHardResetInProgress.hidden = true;
-            overlayHardResetDone.setTitle(`${truncateFullName(data.user_full_name)} performed hard reset to checkpoint ${data.checkpoint_id.substring(0, 7)}`);
+            overlayHardResetDone.setTitle(
+                `${truncateFullName(data.user_full_name)} performed hard reset to checkpoint ${data.checkpoint_id.substring(0, 7)}`
+            );
             overlayHardResetDone.hidden = false;
             refresh();
         } else {
@@ -222,11 +258,14 @@ editor.once('load', () => {
         overlayBranchClosed.hidden = false;
 
         // check out main branch and then refresh the browser
-        handleCallback(editor.api.globals.rest.branches.branchCheckout({
-            branchId: config.project.masterBranch
-        }), () => {
-            // FIXME: Refresh handled by branch switch
-        });
+        handleCallback(
+            service('branches').branchCheckout({
+                branchId: config.project.masterBranch
+            }),
+            () => {
+                // FIXME: Refresh handled by branch switch
+            }
+        );
     });
 
     // if a merge has started for our branch then show overlay
@@ -258,11 +297,10 @@ editor.once('load', () => {
 
         // if merge finished
         if (data.status === MERGE_STATUS_APPLY_ENDED) {
-            if (!editor.call('picker:isOpen', 'conflict-manager')) {
-                // hide merge overlay and refresh
-                editor.call('picker:versioncontrol:mergeOverlay:hide');
-                overlayMergeCompleted.hidden = false;
-            }
+            editor.call('picker:versioncontrol:mergeOverlay:hide');
+            overlayMergeCompleting.hidden = true;
+            overlayMergeCompleted.hidden = false;
+            overlayMergeCompleted.class.remove('show-behind-picker');
             refresh();
         }
     });
@@ -296,6 +334,16 @@ editor.once('load', () => {
         }
     });
 
+    editor.method('picker:versioncontrol:mergeCompletingOverlay', () => {
+        editor.call('picker:versioncontrol:mergeOverlay:hide');
+        overlayMergeCompleting.hidden = false;
+        overlayMergeCompleting.class.remove('show-behind-picker');
+    });
+
+    editor.method('picker:versioncontrol:mergeCompletingOverlay:hide', () => {
+        overlayMergeCompleting.hidden = true;
+    });
+
     // check if our current branch is different than the one we have currently loaded
     // this can happen say if the branch is switch while the window is being refreshed
     function checkValidBranch() {
@@ -303,7 +351,7 @@ editor.once('load', () => {
             return;
         }
 
-        handleCallback(editor.api.globals.rest.home.homeBranch(), (status, data) => {
+        handleCallback(service('branchList').homeBranch(), (status, data) => {
             if (data && data.id !== config.self.branch.id) {
                 console.log('Branch switched while refreshing. Reloading page...');
                 refresh();
@@ -311,9 +359,18 @@ editor.once('load', () => {
         });
     }
 
-    editor.on('messenger:connected', checkValidBranch);
+    // the user's branch is read from their project settings, which the server only has once they've loaded
+    let settingsLoaded = false;
+    editor.on('settings:projectUser:load', () => {
+        settingsLoaded = true;
+        if (editor.call('messenger:isConnected')) {
+            checkValidBranch();
+        }
+    });
 
-    if (editor.call('messenger:isConnected')) {
-        checkValidBranch();
-    }
+    editor.on('messenger:connected', () => {
+        if (settingsLoaded) {
+            checkValidBranch();
+        }
+    });
 });

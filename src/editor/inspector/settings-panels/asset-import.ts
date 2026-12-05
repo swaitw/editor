@@ -1,19 +1,16 @@
 import { Panel, Button, Container, Label } from '@playcanvas/pcui';
+import type { Element } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
 const CLASS_ROOT = 'asset-import-settings-panel';
 const CLASS_SECTION = `${CLASS_ROOT}-section`;
 const CLASS_ATTRIBUTES = `${CLASS_ROOT}-attributes`;
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'settings',
         label: 'Search related assets',
@@ -174,6 +171,14 @@ const ATTRIBUTES = [
     },
     {
         observer: 'settings',
+        label: 'Use Unique Indices',
+        type: 'boolean',
+        alias: 'asset-tasks:useUniqueIndices',
+        reference: 'settings:asset-import:useUniqueIndices',
+        path: 'editor.pipeline.useUniqueIndices'
+    },
+    {
+        observer: 'settings',
         label: 'Create FBX Folder',
         type: 'boolean',
         alias: 'asset-tasks:createFBXFolder',
@@ -239,7 +244,13 @@ const ATTRIBUTES = [
 ];
 
 class AssetImportSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _containerImportDraco: Container;
+
+    _labelImportDraco: Label;
+
+    _btnImportDraco: Button;
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'ASSET IMPORT';
         args.attributes = ATTRIBUTES;
@@ -251,9 +262,18 @@ class AssetImportSettingsPanel extends BaseSettingsPanel {
         this._attributesInspector.class.add(CLASS_ATTRIBUTES);
 
         // add sections
-        this._appendSection('Texture Import Settings', this._attributesInspector.getField('editor.pipeline.defaultAssetPreload'));
-        this._appendSection('Model Import Settings', this._attributesInspector.getField('editor.pipeline.textureDefaultToAtlas'));
-        this._appendSection('Animation Import Settings', this._attributesInspector.getField('editor.pipeline.createFBXFolder'));
+        this._appendSection(
+            'Texture Import Settings',
+            this._attributesInspector.getField('editor.pipeline.defaultAssetPreload')
+        );
+        this._appendSection(
+            'Model Import Settings',
+            this._attributesInspector.getField('editor.pipeline.textureDefaultToAtlas')
+        );
+        this._appendSection(
+            'Animation Import Settings',
+            this._attributesInspector.getField('editor.pipeline.createFBXFolder')
+        );
 
         if (!editor.call('users:hasFlag', 'hasUnwrapUv')) {
             this._attributesInspector.getField('editor.pipeline.unwrapUv').parent.hidden = true;
@@ -286,23 +306,23 @@ class AssetImportSettingsPanel extends BaseSettingsPanel {
         // draco
         this._setupDracoImportButton(meshCompressionField, 'draco.js', 'draco');
         const updateDracoImport = (value) => {
-            this._containerImportDraco.hidden = (value !== 'draco') || editor.call('project:module:hasModule', 'draco');
-            dracoDecodeSpeed.parent.hidden = (value !== 'draco');
-            dracoMeshSize.parent.hidden = (value !== 'draco');
+            this._containerImportDraco.hidden = value !== 'draco' || editor.call('project:module:hasModule', 'draco');
+            dracoDecodeSpeed.parent.hidden = value !== 'draco';
+            dracoMeshSize.parent.hidden = value !== 'draco';
         };
-        meshCompressionField.on('change', value => updateDracoImport(value));
+        meshCompressionField.on('change', (value) => updateDracoImport(value));
         this.on('showToRoot', () => {
             updateDracoImport(meshCompressionField.value);
         });
     }
 
-    _appendSection(title, attributeElement) {
+    _appendSection(title: string, attributeElement: Element) {
         const section = new Panel({ headerText: title, class: CLASS_SECTION });
-        attributeElement.parent.parent.appendAfter(section, attributeElement.parent);
+        (attributeElement.parent.parent as Container).appendAfter(section, attributeElement.parent);
         return section;
     }
 
-    _setupDracoImportButton(previousField, moduleStoreName, wasmFilename) {
+    _setupDracoImportButton(previousField: Element, moduleStoreName: string, wasmFilename: string) {
         this._containerImportDraco = new Container({
             class: 'pcui-subpanel',
             flex: true,
@@ -325,7 +345,7 @@ class AssetImportSettingsPanel extends BaseSettingsPanel {
         });
         this._containerImportDraco.append(this._btnImportDraco);
 
-        previousField.parent.parent.appendAfter(this._containerImportDraco, previousField.parent);
+        (previousField.parent.parent as Container).appendAfter(this._containerImportDraco, previousField.parent);
 
         const events = [];
         const handleModuleImported = (name) => {
@@ -336,7 +356,7 @@ class AssetImportSettingsPanel extends BaseSettingsPanel {
         events.push(editor.on('onModuleImported', handleModuleImported));
 
         this._containerImportDraco.once('destroy', () => {
-            events.forEach(evt => evt.unbind());
+            events.forEach((evt) => evt.unbind());
             events.length = 0;
         });
     }

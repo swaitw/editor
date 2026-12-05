@@ -1,23 +1,28 @@
+import { Color } from 'playcanvas';
+import type { Entity, AppBase, GraphNode } from 'playcanvas';
+
+import type { EntityObserver } from '@/editor-api';
+
 editor.once('load', () => {
     let app = null;
     let entities = [];
     let visible = true;
 
-    const color = new pc.Color(1, 1, 1);
-    const colorBehind = new pc.Color(1, 1, 1, 0.5);
+    const color = new Color(1, 1, 1);
+    const colorBehind = new Color(1, 1, 1, 0.5);
 
-    const renderBones = function (entities) {
+    const renderBones = function (entities: Entity[]) {
         const immediateLayer = editor.call('gizmo:layers', 'Axis Gizmo Immediate');
         const brightLayer = editor.call('gizmo:layers', 'Bright Gizmo');
 
-        const renderBone = function (parent, child) {
+        const renderBone = function (parent: GraphNode, child: GraphNode) {
             const start = parent.getPosition();
             const end = child.getPosition();
             app.drawLine(start, end, colorBehind, true, immediateLayer);
             app.drawLine(start, end, color, true, brightLayer);
         };
 
-        const renderBoneHierarchy = function (node) {
+        const renderBoneHierarchy = function (node: GraphNode) {
             // render node join
             if (!node.enabled) {
                 return;
@@ -30,20 +35,18 @@ editor.once('load', () => {
             }
         };
 
-        for (let i = 0; i < entities.length; ++i) {
+        for (let i = 0; i < entities.length; i++) {
             const entity = entities[i];
             if (entity) {
                 const model = entity.model;
-                if (model) {
-                    if (model.model) {
-                        renderBoneHierarchy(model.model.graph);
-                    }
+                if (model?.model) {
+                    renderBoneHierarchy(model.model.graph);
                 }
 
                 // render skeleton if entity with render component that has rootBone set is selected
                 const render = entity.render;
-                if (render && render._rootBone && render._rootBone.entity) {
-                    renderBoneHierarchy(render._rootBone.entity);
+                if (render && render.rootBone) {
+                    renderBoneHierarchy(render.rootBone);
                 }
             }
         }
@@ -53,20 +56,20 @@ editor.once('load', () => {
         return visible;
     });
 
-    editor.on('selector:change', (type, items) => {
+    editor.on('selector:change', (type: string, items: EntityObserver[]) => {
         if (type === 'entity') {
-            entities = items.map(item => item.entity);
+            entities = items.map((item: EntityObserver) => item.entity);
         } else {
             entities = [];
         }
     });
 
-    editor.once('viewport:load', (application) => {
+    editor.once('viewport:load', (application: AppBase) => {
         app = application;
 
         // hook up changes to editor.showSkeleton
         const settings = editor.call('settings:user');
-        settings.on('editor.showSkeleton:set', (enabled) => {
+        settings.on('editor.showSkeleton:set', (enabled: boolean) => {
             visible = enabled;
         });
         visible = settings.get('editor.showSkeleton');

@@ -1,7 +1,9 @@
+import type { Observer } from '@playcanvas/observer';
 import { Canvas, Button } from '@playcanvas/pcui';
 
-import { AssetInspectorPreviewBase } from './asset-preview-base.ts';
-import { SpriteThumbnailRenderer } from '../../../common/thumbnail-renderers/sprite-thumbnail-renderer.ts';
+import { SpriteThumbnailRenderer } from '@/common/thumbnail-renderers/sprite-thumbnail-renderer';
+
+import { AssetInspectorPreviewBase } from './asset-preview-base';
 
 const CLASS_ROOT = 'asset-sprite-preview';
 const CLASS_BUTTON = `${CLASS_ROOT}-button`;
@@ -9,7 +11,21 @@ const CLASS_BUTTON_PLAYING = `${CLASS_ROOT}-button-playing`;
 const CLASS_CANVAS = 'pcui-asset-preview-canvas';
 
 class SpriteAssetInspectorPreview extends AssetInspectorPreviewBase {
-    constructor(args) {
+    _preview: Canvas;
+
+    _playButton: Button;
+
+    _renderFrame: number | false | null;
+
+    _previewRenderer: SpriteThumbnailRenderer | null;
+
+    private _fps: number;
+
+    private _playStartTime: number | null;
+
+    private _spriteFrames: number | null;
+
+    constructor(args: Record<string, unknown>) {
         super(args);
 
         this.class.add(CLASS_ROOT);
@@ -19,6 +35,7 @@ class SpriteAssetInspectorPreview extends AssetInspectorPreviewBase {
             useDevicePixelRatio: true
         });
         this.append(this._preview);
+        this._previewElement = this._preview.dom as HTMLElement;
 
         this._playButton = new Button({ icon: 'E286', class: CLASS_BUTTON });
         this.append(this._playButton);
@@ -39,7 +56,6 @@ class SpriteAssetInspectorPreview extends AssetInspectorPreviewBase {
         this._renderFrame = requestAnimationFrame(this._renderPreview.bind(this));
     }
 
-
     _renderPreview() {
         if (this._renderFrame) {
             cancelAnimationFrame(this._renderFrame);
@@ -47,11 +63,9 @@ class SpriteAssetInspectorPreview extends AssetInspectorPreviewBase {
         }
 
         if (this.dom.offsetWidth !== 0 && this.dom.offsetHeight !== 0) {
-            this._preview.dom.width = this.dom.offsetWidth;
-            this._preview.dom.height = this.dom.offsetHeight;
+            this._preview.resize(this.dom.offsetWidth, this.dom.offsetHeight);
         } else {
-            this._preview.dom.width = 320;
-            this._preview.dom.height = 144;
+            this._preview.resize(320, 144);
         }
         if (this._playStartTime !== null) {
             const lapsedTime = Date.now() - this._playStartTime;
@@ -84,9 +98,13 @@ class SpriteAssetInspectorPreview extends AssetInspectorPreviewBase {
         }
     }
 
-    link(assets) {
-        super.link(assets);
-        this._previewRenderer = new SpriteThumbnailRenderer(assets[0], this._preview.dom, editor.call('assets:raw'));
+    link(assets: Observer[]) {
+        super.link();
+        this._previewRenderer = new SpriteThumbnailRenderer(
+            assets[0],
+            this._preview.dom as HTMLCanvasElement,
+            editor.call('assets:raw')
+        );
         this._spriteFrames = assets[0].get('data.frameKeys').length;
         this._queueRender();
     }

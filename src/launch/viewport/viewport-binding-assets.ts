@@ -1,3 +1,5 @@
+import type { Observer } from '@playcanvas/observer';
+
 editor.once('load', () => {
     const app = editor.call('viewport:app');
     if (!app) {
@@ -8,16 +10,16 @@ editor.once('load', () => {
     const regexFrameRemove = /^data\.frames\.(\d+)$/;
     const regexI18n = /^i18n\.[^.]+$/;
 
-    const attachSetHandler = function (asset) {
+    const attachSetHandler = function (asset: Observer) {
         // do only for target assets
         if (asset.get('source')) {
             return;
         }
 
         let timeout;
-        const updatedFields = { };
+        const updatedFields = {};
 
-        const onChange = function (path, value) {
+        const onChange = function (path: string, value: unknown) {
             const realtimeAsset = app.assets.get(asset.get('id'));
             const parts = path.split('.');
 
@@ -33,12 +35,17 @@ editor.once('load', () => {
                     const raw = asset.get(key);
 
                     // do not hot-reload script if it has no `swap` methods already defined
-                    if (key === 'file' && asset.get('type') === 'script' && realtimeAsset.data && realtimeAsset.data.scripts) {
+                    if (
+                        key === 'file' &&
+                        asset.get('type') === 'script' &&
+                        realtimeAsset.data &&
+                        realtimeAsset.data.scripts
+                    ) {
                         let swappable = false;
 
                         for (const script in realtimeAsset.data.scripts) {
                             const scriptType = app.scripts.get(script);
-                            if (scriptType && scriptType.prototype.hasOwnProperty('swap')) {
+                            if (scriptType && Object.prototype.hasOwnProperty.call(scriptType.prototype, 'swap')) {
                                 swappable = true;
                                 break;
                             }
@@ -59,7 +66,7 @@ editor.once('load', () => {
         };
 
         // attach update handler
-        asset.on('*:set', (path, value) => {
+        asset.on('*:set', (path: string, value: unknown) => {
             let realtimeAsset;
 
             // handle i18n changes
@@ -77,7 +84,7 @@ editor.once('load', () => {
                     }
 
                     realtimeAsset.tags.clear();
-                    value.forEach((tag) => {
+                    value.forEach((tag: string) => {
                         realtimeAsset.tags.add(tag);
                     });
                 }
@@ -113,7 +120,7 @@ editor.once('load', () => {
                 onChange(path, value);
             }
         });
-        asset.on('*:unset', (path, value) => {
+        asset.on('*:unset', (path: string, value: unknown) => {
             let realtimeAsset;
 
             // handle deleting i18n
@@ -123,7 +130,6 @@ editor.once('load', () => {
                     const parts = path.split('.');
                     realtimeAsset.removeLocalizedAssetId(parts[1]);
                 }
-
             } else if (asset.get('type') === 'textureatlas') {
                 // handle deleting frames from texture atlas
                 realtimeAsset = app.assets.get(asset.get('id'));
@@ -148,7 +154,6 @@ editor.once('load', () => {
                 // everything else
                 onChange(path, value);
             }
-
         });
 
         // handle changing sprite frame keys
@@ -171,11 +176,11 @@ editor.once('load', () => {
         }
 
         // tags add
-        asset.on('tags:insert', (tag) => {
+        asset.on('tags:insert', (tag: string) => {
             app.assets.get(asset.get('id')).tags.add(tag);
         });
         // tags remove
-        asset.on('tags:remove', (tag) => {
+        asset.on('tags:remove', (tag: string) => {
             app.assets.get(asset.get('id')).tags.remove(tag);
         });
     };
@@ -186,7 +191,7 @@ editor.once('load', () => {
         assets.forEach(attachSetHandler);
 
         // add assets to asset registry
-        editor.on('assets:add', (asset) => {
+        editor.on('assets:add', (asset: Observer) => {
             // do only for target assets
             if (asset.get('source')) {
                 return;
@@ -200,13 +205,15 @@ editor.once('load', () => {
                 id: parseInt(assetJson.id, 10),
                 name: assetJson.name,
                 tags: assetJson.tags,
-                file: assetJson.file ? {
-                    filename: assetJson.file.filename,
-                    url: assetJson.file.url,
-                    hash: assetJson.file.hash,
-                    size: assetJson.file.size,
-                    variants: assetJson.file.variants || null
-                } : null,
+                file: assetJson.file
+                    ? {
+                          filename: assetJson.file.filename,
+                          url: assetJson.file.url,
+                          hash: assetJson.file.hash,
+                          size: assetJson.file.size,
+                          variants: assetJson.file.variants || null
+                      }
+                    : null,
                 data: assetJson.data,
                 type: assetJson.type
             };
@@ -230,7 +237,7 @@ editor.once('load', () => {
         });
 
         // remove assets from asset registry
-        editor.on('assets:remove', (asset) => {
+        editor.on('assets:remove', (asset: Observer) => {
             const realtimeAsset = app.assets.get(asset.get('id'));
             if (realtimeAsset) {
                 app.assets.remove(realtimeAsset);

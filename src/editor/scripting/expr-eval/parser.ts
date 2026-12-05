@@ -1,29 +1,38 @@
-/**
- * @typedef {Object} ASTNode
- * @property {'BinaryExpression'|'UnaryExpression'|'MemberExpression'|'Identifier'|'Literal'} type - The type or kind of this AST node
- * @property {string} [name] - The associated token
- * @property {string} [operator] - The type of operator for this AST node
- * @property {string|number|boolean|null} [value] - The value of the node, if applicable
- * @property {ASTNode} [object] - Reference to the object node, in nested props
- * @property {boolean} [computed] - Whether the node is computed ie `obj["a" + "b"]`
- * @property {ASTNode} [property] - The AST Node of a nodes property ie `obj.prop`
- * @property {ASTNode} [left] - The left node in a binary expression, ie `a` in `a + b`
- * @property {ASTNode} [right] - The right node in a binary expression, ie `b` in `a + b`
- */
+export type ASTNode = {
+    /** The type or kind of this AST node */
+    type: 'BinaryExpression' | 'UnaryExpression' | 'MemberExpression' | 'Identifier' | 'Literal';
+    /** The associated token */
+    name?: string;
+    /** The type of operator for this AST node */
+    operator?: string;
+    /** The value of the node, if applicable */
+    value?: string | number | boolean | null;
+    /** Reference to the object node, in nested props */
+    object?: ASTNode;
+    /** Whether the node is computed ie `obj["a" + "b"]` */
+    computed?: boolean;
+    /** The AST Node of a nodes property ie `obj.prop` */
+    property?: ASTNode;
+    /** The left node in a binary expression, ie `a` in `a + b` */
+    left?: ASTNode;
+    /** The right node in a binary expression, ie `b` in `a + b` */
+    right?: ASTNode;
+};
 
 /**
  * Tokenizes a string based on the grammar rules below
- * @param {string} str - The expression to tokenize
- * @returns {string[]} An array of tokens
+ * @param str - The expression to tokenize
+ * @returns An array of tokens
  */
-const tokenize = (str) => {
+const tokenize = (str: string): string[] => {
     // This regex captures:
     // - numbers (int or float)
     // - parentheses, punctuation ( ( ) [ ] . )
     // - logical/comparison/operators (&&, ||, ==, ===, !=, !==, <=, >=, <, >, +, -, *, /, !)
     // - identifiers (including underscores and $)
     // - strings in quotes (single or double)
-    const tokenPattern = /\s*(\d+\.\d*|\.\d+|\d+|[A-Z_$][\w$]*|\.|&&|\|\||===|!==|==|!=|<=|>=|[<>+\-*/!()[\]]|"[^"]*"|'[^']*')\s*/gi;
+    const tokenPattern =
+        /\s*(\d+\.\d*|\.\d+|\d+|[A-Z_$][\w$]*|\.|&&|\|\||===|!==|==|!=|<=|>=|[<>+\-*/!()[\]]|"[^"]*"|'[^']*')\s*/gi;
 
     const result = [];
     let match;
@@ -33,39 +42,36 @@ const tokenize = (str) => {
     return result;
 };
 
-
 // Utils
 const NUM_REGEXP = /^(?:\d*\.\d+|\d+\.\d*|\d+)$/;
 const IDENTIFIER_REGEXP = /^[A-Z_$][\w$]*$/i;
 
 /**
- * @param {string} token - Checks if the token is a number
- * @returns {boolean} true if the token is a number, otherwise false
+ * @param token - Checks if the token is a number
+ * @returns true if the token is a number, otherwise false
  */
-const isNumber = token => NUM_REGEXP.test(token);
+const isNumber = (token: string): boolean => NUM_REGEXP.test(token);
 
 /**
- * @param {string} token - Checks if the token is a string
- * @returns {boolean} true if the token is a string, false otherwise
+ * @param token - Checks if the token is a string
+ * @returns true if the token is a string, false otherwise
  */
-const isString = token => (
-    (token.startsWith('"') && token.endsWith('"')) ||
-    (token.startsWith('\'') && token.endsWith('\''))
-);
+const isString = (token: string): boolean =>
+    (token.startsWith('"') && token.endsWith('"')) || (token.startsWith("'") && token.endsWith("'"));
 
 /**
  * Assumes string has quotation marks, and removes them
- * @param {string} token - The string to parse
- * @returns {string} returns the string without quotes
+ * @param token - The string to parse
+ * @returns the string without quotes
  */
-const parseString = token => token.slice(1, -1);
+const parseString = (token: string): string => token.slice(1, -1);
 
 /**
  * Checks if the token is a identifier, such as a variable
- * @param {string} token - The token to check
- * @returns {boolean} returns true if the token is a identifier, false otherwise
+ * @param token - The token to check
+ * @returns true if the token is a identifier, false otherwise
  */
-const isIdentifier = token => IDENTIFIER_REGEXP.test(token);
+const isIdentifier = (token: string): boolean => IDENTIFIER_REGEXP.test(token);
 
 /**
  * Parses an array of tokens into an AST.
@@ -83,11 +89,10 @@ const isIdentifier = token => IDENTIFIER_REGEXP.test(token);
  * member     -> primary ("." identifier | "[" expression "]")*
  * primary    -> NUMBER | STRING | true | false | identifier | "(" expression ")"
  *
- * @param {string[]} tokens - The array of tokens to parse
- * @returns {ASTNode} - The parsed AST
+ * @param tokens - The array of tokens to parse
+ * @returns The parsed AST
  */
-const parseTokens = (tokens) => {
-
+const parseTokens = (tokens: string[]): ASTNode => {
     let position = 0;
 
     // Helper functions for navigating the tokens
@@ -96,7 +101,8 @@ const parseTokens = (tokens) => {
     const peek = () => tokens[position];
     const isAtEnd = () => position >= tokens.length;
 
-    const match = (...expected) => {
+    const match = (...expected: string[]) => {
+        // rest params in arrow - typedef applies to function expressions
         if (!isAtEnd() && expected.includes(peek())) {
             position++;
             return true;
@@ -177,14 +183,14 @@ const parseTokens = (tokens) => {
         return parseMember();
     }
 
-    function consume(expected, errorMsg) {
+    function consume(expected: string, errorMsg: string) {
         if (check(expected)) {
             return advance();
         }
         throw new Error(`${errorMsg} (found '${peek() ?? 'EOF'}')`);
     }
 
-    function consumeIdentifier(msg) {
+    function consumeIdentifier(msg: string) {
         const t = peek();
         if (isIdentifier(t)) {
             advance();
@@ -193,7 +199,7 @@ const parseTokens = (tokens) => {
         throw new Error(`${msg} (found '${t ?? 'EOF'}')`);
     }
 
-    function check(tokenVal) {
+    function check(tokenVal: string) {
         if (isAtEnd()) {
             return false;
         }
@@ -202,7 +208,6 @@ const parseTokens = (tokens) => {
 
     // Member Expression Handling
     function parseMember() {
-
         // Start with a primary (number, string, identifier, or (expr))
         let node = parsePrimary();
 
@@ -210,7 +215,7 @@ const parseTokens = (tokens) => {
         while (true) {
             if (match('.')) {
                 // object.prop
-                const propertyName = consumeIdentifier('Expected property name after \'.\'');
+                const propertyName = consumeIdentifier("Expected property name after '.'");
                 node = {
                     type: 'MemberExpression',
                     object: node,
@@ -220,7 +225,7 @@ const parseTokens = (tokens) => {
             } else if (match('[')) {
                 // object[ expression ]
                 const propertyExpr = parseExpression(); // parse what's inside []
-                consume(']', 'Expected \']\' after property expression');
+                consume(']', "Expected ']' after property expression");
                 node = {
                     type: 'MemberExpression',
                     object: node,
@@ -237,7 +242,7 @@ const parseTokens = (tokens) => {
     function parsePrimary() {
         if (match('(')) {
             const exprNode = parseExpression();
-            consume(')', 'Expected \')\' after expression');
+            consume(')', "Expected ')' after expression");
             return exprNode;
         }
 

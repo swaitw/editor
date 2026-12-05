@@ -1,3 +1,5 @@
+import type { Observer } from '@playcanvas/observer';
+
 editor.once('load', () => {
     const INVALID_TYPES = ['script', 'folder', 'bundle'];
 
@@ -8,26 +10,27 @@ editor.once('load', () => {
     // stores all bundle assets
     const bundleAssets = [];
 
-    const addToIndex = function (assetIds, bundleAsset) {
+    const addToIndex = function (assetIds: (string | number)[] | undefined, bundleAsset: Observer) {
         if (!assetIds) {
             return;
         }
 
         for (let i = 0; i < assetIds.length; i++) {
-            if (!bundlesIndex[assetIds[i]]) {
-                bundlesIndex[assetIds[i]] = [bundleAsset];
-                editor.emit('assets:bundles:insert', bundleAsset, assetIds[i]);
+            const assetId = assetIds[i];
+            if (!bundlesIndex[assetId]) {
+                bundlesIndex[assetId] = [bundleAsset];
+                editor.emit('assets:bundles:insert', bundleAsset, assetId);
             } else {
-                if (bundlesIndex[assetIds[i]].indexOf(bundleAsset) === -1) {
-                    bundlesIndex[assetIds[i]].push(bundleAsset);
-                    editor.emit('assets:bundles:insert', bundleAsset, assetIds[i]);
+                if (bundlesIndex[assetId].indexOf(bundleAsset) === -1) {
+                    bundlesIndex[assetId].push(bundleAsset);
+                    editor.emit('assets:bundles:insert', bundleAsset, assetId);
                 }
             }
         }
     };
 
     // fill bundlesIndex when a new bundle asset is added
-    editor.on('assets:add', (asset) => {
+    editor.on('assets:add', (asset: Observer) => {
         if (asset.get('type') !== 'bundle') {
             return;
         }
@@ -35,15 +38,15 @@ editor.once('load', () => {
         bundleAssets.push(asset);
         addToIndex(asset.get('data.assets'), asset);
 
-        asset.on('data.assets:set', (assetIds) => {
+        asset.on('data.assets:set', (assetIds: (string | number)[] | undefined) => {
             addToIndex(assetIds, asset);
         });
 
-        asset.on('data.assets:insert', (assetId) => {
+        asset.on('data.assets:insert', (assetId: string | number) => {
             addToIndex([assetId], asset);
         });
 
-        asset.on('data.assets:remove', (assetId) => {
+        asset.on('data.assets:remove', (assetId: string | number) => {
             if (!bundlesIndex[assetId]) {
                 return;
             }
@@ -60,7 +63,7 @@ editor.once('load', () => {
 
     // remove bundle asset from bundlesIndex when a bundle asset is
     // removed
-    editor.on('assets:remove', (asset) => {
+    editor.on('assets:remove', (asset: Observer) => {
         if (asset.get('type') !== 'bundle') {
             return;
         }
@@ -86,37 +89,44 @@ editor.once('load', () => {
     /**
      * Returns all of the bundle assets for the specified asset
      *
-     * @param {Observer} asset - The asset
-     * @returns {Observer[]} The bundles for the asset or an empty array.
+     * @param asset - The asset
+     * @returns The bundles for the asset or an empty array.
      */
-    editor.method('assets:bundles:listForAsset', (asset) => {
+    editor.method('assets:bundles:listForAsset', (asset: Observer): Observer[] => {
         return bundlesIndex[asset.get('id')] || [];
     });
 
     /**
      * Returns a list of all the bundle assets
      *
-     * @returns {Observer[]} The bundle assets
+     * @returns The bundle assets
      */
-    editor.method('assets:bundles:list', () => {
+    editor.method('assets:bundles:list', (): Observer[] => {
         return bundleAssets.slice();
     });
 
     /**
      * Returns true if the specified asset id is in a bundle
      *
-     * @returns {boolean} True of false
+     * @param assetId - The asset id
+     * @returns True or false
      */
-    editor.method('assets:bundles:containAsset', (assetId) => {
+    editor.method('assets:bundles:containAsset', (assetId: string | number): boolean => {
         return !!bundlesIndex[assetId];
     });
 
-    const isAssetValid = function (asset, bundleAsset) {
+    const isAssetValid = function (asset: Observer, bundleAsset?: Observer): boolean {
         const id = asset.get('id');
         if (asset.get('source')) {
             return false;
         }
         if (INVALID_TYPES.indexOf(asset.get('type')) !== -1) {
+            return false;
+        }
+        // a referenced font resolves its descriptor and atlas from sibling assets, so a bundle could
+        // only ever carry its placeholder file, not the atlas. published builds get those files baked
+        // in statically, so bundling one gains nothing
+        if (asset.get('type') === 'font' && asset.has('data.jsonAsset')) {
             return false;
         }
 
@@ -140,11 +150,11 @@ editor.once('load', () => {
      * Adds assets to the bundle asset. Does not add already existing
      * assets or assets with invalid types.
      *
-     * @param {Observer[]} assets - The assets to add to the bundle
-     * @param {Observer} bundleAsset - The bundle asset
+     * @param assets - The assets to add to the bundle
+     * @param bundleAsset - The bundle asset
      */
-    editor.method('assets:bundles:addAssets', (assets, bundleAsset) => {
-        const validAssets = assets.filter((asset) => {
+    editor.method('assets:bundles:addAssets', (assets: Observer[], bundleAsset: Observer) => {
+        const validAssets = assets.filter((asset: Observer) => {
             return isAssetValid(asset, bundleAsset);
         });
 
@@ -198,10 +208,10 @@ editor.once('load', () => {
     /**
      * Removes the specified assets from the specified bundle asset
      *
-     * @param {Observer[]} assets - The assets to remove
-     * @param {Observer} bundleAsset - The bundle asset
+     * @param assets - The assets to remove
+     * @param bundleAsset - The bundle asset
      */
-    editor.method('assets:bundles:removeAssets', (assets, bundleAsset) => {
+    editor.method('assets:bundles:removeAssets', (assets: Observer[], bundleAsset: Observer) => {
         const redo = function () {
             const asset = editor.call('assets:get', bundleAsset.get('id'));
             if (!asset) {
@@ -211,7 +221,8 @@ editor.once('load', () => {
             const history = asset.history.enabled;
             asset.history.enabled = false;
             for (let i = 0; i < assets.length; i++) {
-                asset.removeValue('data.assets', assets[i].get('id'));
+                const a = assets[i];
+                asset.removeValue('data.assets', a.get('id'));
             }
             asset.history.enabled = history;
         };
@@ -225,8 +236,9 @@ editor.once('load', () => {
             const history = asset.history.enabled;
             asset.history.enabled = false;
             for (let i = 0; i < assets.length; i++) {
-                if (isAssetValid(assets[i], asset)) {
-                    asset.insert('data.assets', assets[i].get('id'));
+                const a = assets[i];
+                if (isAssetValid(a, asset)) {
+                    asset.insert('data.assets', a.get('id'));
                 }
             }
             asset.history.enabled = history;
@@ -246,14 +258,15 @@ editor.once('load', () => {
      * Calculates the file size of a bundle Asset by adding up the file
      * sizes of all the assets it references.
      *
-     * @param {Observer} The - bundle asset
-     * @returns {number} The file size
+     * @param bundleAsset - The bundle asset
+     * @returns The file size
      */
-    editor.method('assets:bundles:calculateSize', (bundleAsset) => {
+    editor.method('assets:bundles:calculateSize', (bundleAsset: Observer): number => {
         let size = 0;
         const assets = bundleAsset.get('data.assets');
         for (let i = 0; i < assets.length; i++) {
-            const asset = editor.call('assets:get', assets[i]);
+            const assetId = assets[i];
+            const asset = editor.call('assets:get', assetId);
             if (!asset || !asset.has('file.size')) {
                 continue;
             }

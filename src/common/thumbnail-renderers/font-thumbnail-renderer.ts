@@ -1,4 +1,6 @@
-import { ThumbnailRenderer } from './thumbnail-renderer.ts';
+import type { Observer } from '@playcanvas/observer';
+
+import { ThumbnailRenderer } from './thumbnail-renderer';
 
 const scene = {
     cameraEntity: null,
@@ -61,7 +63,7 @@ function initializeScene() {
     const indices = [];
 
     // creates text mesh
-    function createMesh(length) {
+    function createMesh(length: number) {
         scene.positions.length = 0;
         normals.length = 0;
         scene.uvs.length = 0;
@@ -119,9 +121,10 @@ function initializeScene() {
     sceneInitialized = true;
 }
 
-function hasChars(chars, font) {
+function hasChars(chars: string, font: any) {
     for (let i = 0; i < chars.length; i++) {
-        if (!font.data.chars[chars[i]]) {
+        const char = chars[i];
+        if (!font.data.chars[char]) {
             return false;
         }
     }
@@ -130,7 +133,7 @@ function hasChars(chars, font) {
 }
 
 // updates mesh scene.positions and scene.uvs based on the font and the character specified
-function updateMeshes(text, font) {
+function updateMeshes(text: string, font: any) {
     const height = 1;
     let maxScale = -1;
     let maxYOffset = 1;
@@ -172,7 +175,7 @@ function updateMeshes(text, font) {
 
         // scale of character relative to max scale
         let scale = 1 / (charData.scale || 1);
-        scale = GSCALE * scale / maxScale;
+        scale = (GSCALE * scale) / maxScale;
 
         // yoffset of character relative to maxYOffset
         const yoffset = GSCALE * (maxYOffset - height / 2) * maxScale;
@@ -182,13 +185,21 @@ function updateMeshes(text, font) {
         const oy = charData.yoffset + (charData.bounds ? charData.bounds[1] : 0);
 
         // char width
-        const dw = GSCALE * charData.xadvance / charData.width;
+        const dw = (GSCALE * charData.xadvance) / charData.width;
 
         // calculate position for character
         scene.positions.push(maxWidth, yoffset, 0);
         scene.positions.push(maxWidth + dw, yoffset, 0);
-        scene.positions.push(maxWidth + dw, yoffset + scale * (height - 2 * oy * charData.scale / charData.height) * maxScale, 0);
-        scene.positions.push(maxWidth, yoffset + scale * (height - 2 * oy * charData.scale / charData.height) * maxScale, 0);
+        scene.positions.push(
+            maxWidth + dw,
+            yoffset + scale * (height - (2 * oy * charData.scale) / charData.height) * maxScale,
+            0
+        );
+        scene.positions.push(
+            maxWidth,
+            yoffset + scale * (height - (2 * oy * charData.scale) / charData.height) * maxScale,
+            0
+        );
 
         // increment total width
         maxWidth += dw;
@@ -221,23 +232,46 @@ function updateMeshes(text, font) {
 
         const numVertices = 4;
         for (let v = 0; v < numVertices; v++) {
-            it.element[pc.SEMANTIC_POSITION].set(scene.positions[i * 4 * 3 + v * 3 + 0], scene.positions[i * 4 * 3 + v * 3 + 1], scene.positions[i * 4 * 3 + v * 3 + 2]);
+            it.element[pc.SEMANTIC_POSITION].set(
+                scene.positions[i * 4 * 3 + v * 3 + 0],
+                scene.positions[i * 4 * 3 + v * 3 + 1],
+                scene.positions[i * 4 * 3 + v * 3 + 2]
+            );
             it.element[pc.SEMANTIC_TEXCOORD0].set(scene.uvs[i * 4 * 2 + v * 2 + 0], scene.uvs[i * 4 * 2 + v * 2 + 1]);
             it.next();
         }
         it.end();
-
     }
 
     return true;
 }
 
 class FontThumbnailRenderer extends ThumbnailRenderer {
-    constructor(asset, canvas) {
+    _asset: Observer | null;
+
+    _canvas: HTMLCanvasElement | null;
+
+    _queueRenderHandler: () => void;
+
+    _watch: unknown;
+
+    _queuedRender: boolean;
+
+    _frameRequest: number | null;
+
+    _onRender: ((drawn: boolean) => void) | undefined;
+
+    /**
+     * @param asset - The font asset.
+     * @param canvas - The canvas to draw the preview into.
+     * @param onRender - Called after each render with whether any text was drawn.
+     */
+    constructor(asset: Observer, canvas: HTMLCanvasElement, onRender?: (drawn: boolean) => void) {
         super();
 
         this._asset = asset;
         this._canvas = canvas;
+        this._onRender = onRender;
 
         this._queueRenderHandler = this.queueRender.bind(this);
 
@@ -280,6 +314,8 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
 
         let width = this._canvas.width;
         let height = this._canvas.height;
+        const ctx = this._canvas.getContext('2d');
+        ctx.clearRect(0, 0, this._canvas.width, this._canvas.height);
 
         if (width > height) {
             width = height;
@@ -298,9 +334,17 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
         scene.cameraEntity.camera.renderTarget = rt;
 
         const engineAsset = app.assets.get(this._asset.get('id'));
+        let drawn = false;
 
         // skip if the font isn't ready
-        if (!engineAsset || !engineAsset.resource || !engineAsset.resource.textures || !engineAsset.resource.textures.length || !engineAsset.resource.data || !engineAsset.resource.data.chars) {
+        if (
+            !engineAsset ||
+            !engineAsset.resource ||
+            !engineAsset.resource.textures ||
+            !engineAsset.resource.textures.length ||
+            !engineAsset.resource.data ||
+            !engineAsset.resource.data.chars
+        ) {
             app.renderComposition(layerComposition);
         } else {
             // try to use Aa as the text in different languages
@@ -319,16 +363,15 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
             } else {
                 // rest
                 text = '';
-                const chars = this._asset.get('meta.chars');
+                const chars = this._asset.get('meta.chars') || '';
                 for (let i = 0, len = chars.length; i < len && text.length < 2; i++) {
-
                     // skip space character
                     if (/\s/.test(chars[i])) {
                         continue;
                     }
 
                     // skip characters which doesn't exists in character set
-                    if (!engineAsset.resource.data.chars.hasOwnProperty(chars[i])) {
+                    if (!Object.prototype.hasOwnProperty.call(engineAsset.resource.data.chars, chars[i])) {
                         continue;
                     }
 
@@ -338,16 +381,22 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
 
             // set the font texture based on which characters we chose to display
             // scene.defaultScreenSpaceTextMaterial.msdfMap = engineAsset.resource.textures[0];
-            scene.defaultScreenSpaceTextMaterial.setParameter('font_sdfIntensity', this._asset.get('data.intensity'));
+            // referenced fonts keep intensity in the json descriptor, not on the observer's data.
+            // read it off the resource, not resource.data: pc.Font normalizes data.intensity onto
+            // itself and defaults to 0, which is what a descriptor that omits the field needs
+            const resource = engineAsset.resource as { intensity: number };
+            scene.defaultScreenSpaceTextMaterial.setParameter('font_sdfIntensity', resource.intensity);
 
             if (text) {
-
                 const char = engineAsset.resource.data.chars[text[0]];
-                const pxRange = (char && char.range) ? ((char.scale || 1) * char.range) : 2;
+                const pxRange = char && char.range ? (char.scale || 1) * char.range : 2;
                 scene.defaultScreenSpaceTextMaterial.setParameter('font_pxrange', pxRange);
 
                 const map = char.map || 0;
-                scene.defaultScreenSpaceTextMaterial.setParameter('font_textureWidth', engineAsset.resource.data.info.maps[map].width);
+                scene.defaultScreenSpaceTextMaterial.setParameter(
+                    'font_textureWidth',
+                    engineAsset.resource.data.info.maps[map].width
+                );
 
                 scene.defaultScreenSpaceTextMaterial.setParameter('outline_thickness', 0);
 
@@ -372,22 +421,27 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
                 // restore camera layers
                 scene.cameraEntity.camera.layers = backupLayers;
 
-
                 // read pixels from texture
                 const device = app.graphicsDevice;
                 device.gl.bindFramebuffer(device.gl.FRAMEBUFFER, rt.impl._glFrameBuffer);
                 device.gl.readPixels(0, 0, width, height, device.gl.RGBA, device.gl.UNSIGNED_BYTE, rt.pixels);
 
                 // render to canvas
-                const ctx = this._canvas.getContext('2d');
-                ctx.putImageData(new ImageData(rt.pixelsClamped, width, height), (this._canvas.width - width) / 2, (this._canvas.height - height) / 2);
+                ctx.putImageData(
+                    new ImageData(rt.pixelsClamped, width, height),
+                    (this._canvas.width - width) / 2,
+                    (this._canvas.height - height) / 2
+                );
 
                 layer.removeMeshInstances(scene.model.meshInstances);
                 layer.removeCamera(scene.cameraEntity.camera);
+                drawn = true;
             }
         }
 
         scene.previewRoot.enabled = false;
+
+        this._onRender?.(drawn);
     }
 
     destroy() {
@@ -403,6 +457,7 @@ class FontThumbnailRenderer extends ThumbnailRenderer {
 
         this._asset = null;
         this._canvas = null;
+        this._onRender = undefined;
     }
 }
 

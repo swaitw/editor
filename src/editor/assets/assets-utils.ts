@@ -1,8 +1,11 @@
-import { WorkerClient } from '../../core/worker/worker-client.ts';
+import { RenderTarget } from 'playcanvas';
+import type { Texture } from 'playcanvas';
+
+import { WorkerClient } from '@/core/worker/worker-client';
 
 // read the pixel data of the given texture face
-const readGPUPixels = (texture, face) => {
-    const rt = new pc.RenderTarget({
+const readGPUPixels = (texture: Texture, face: number) => {
+    const rt = new RenderTarget({
         name: 'ReadPrefilteredCubemapRT',
         colorBuffer: texture,
         depth: false,
@@ -26,13 +29,13 @@ const workerQueue = [];
 
 let esn = 0;
 
-const enqueueExport = (pixels, width, height, resolve) => {
+const enqueueExport = (pixels: Uint8ClampedArray, width: number, height: number, resolve: (blob: Blob) => void) => {
     const currEsn = ++esn;
     exportState.set(currEsn, resolve);
     worker.send('export', currEsn, pixels, width, height);
 };
 
-const pixelsToPngBlob = (pixels, width, height) => {
+const pixelsToPngBlob = (pixels: Uint8ClampedArray, width: number, height: number) => {
     return new Promise((resolve) => {
         if (!workerReady) {
             workerQueue.push({ pixels, width, height, resolve });
@@ -43,7 +46,7 @@ const pixelsToPngBlob = (pixels, width, height) => {
 };
 
 worker.once('init', () => {
-    worker.on('export', (esn, data) => {
+    worker.on('export', (esn: number, data: ArrayBuffer) => {
         const resolve = exportState.get(esn);
         resolve(new Blob([data], { type: 'image/png' }));
     });
@@ -62,7 +65,4 @@ worker.once('ready', () => {
 
 worker.start();
 
-export {
-    readGPUPixels,
-    pixelsToPngBlob
-};
+export { readGPUPixels, pixelsToPngBlob };

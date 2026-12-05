@@ -1,10 +1,12 @@
+import type { Observer } from '@playcanvas/observer';
+
 editor.once('load', () => {
-    const getLayoutGroup = function (entityId) {
+    const getLayoutGroup = function (entityId: string) {
         const entity = editor.call('entities:get', entityId);
         return entity && entity.entity && entity.entity.layoutgroup;
     };
 
-    function forceSet(entity, path, value) {
+    function forceSet(entity: Observer, path: string, value: unknown) {
         entity.set(path, value, false, false, true);
     }
 
@@ -14,8 +16,9 @@ editor.once('load', () => {
     // graph, we still want the positions to stay the same after the page
     // is refreshed.
     editor.method('entities:layout:storeLayout', (childEntityIds) => {
-        for (let i = 0; i < childEntityIds.length; ++i) {
-            const entity = editor.call('entities:get', childEntityIds[i]);
+        for (let i = 0; i < childEntityIds.length; i++) {
+            const childEntityId = childEntityIds[i];
+            const entity = editor.call('entities:get', childEntityId);
             const historyEnabled = entity.history.enabled;
             entity.history.enabled = false;
 
@@ -49,7 +52,8 @@ editor.once('load', () => {
     });
 
     editor.method('entities:layout:scheduleReflow', (entityId) => {
-        pc.app.systems.layoutgroup.scheduleReflow(getLayoutGroup(entityId));
+        const app = editor.call('viewport:app');
+        app?.systems.layoutgroup.scheduleReflow(getLayoutGroup(entityId));
     });
 
     // build the layout data block used by restoreElementChildrenLayouts

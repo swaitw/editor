@@ -1,25 +1,34 @@
-editor.once('viewport:load', (app) => {
+import { PROJECTION_PERSPECTIVE, Vec2, Vec3 } from 'playcanvas';
+import type { Application } from 'playcanvas';
+
+import type { ViewportTap } from '../viewport-tap';
+
+editor.once('viewport:load', (app: Application) => {
     // Panning with left mouse button while shift key is down
 
     let panning = false;
+    let panDirty = false;
     let panCamera;
     let shiftKey = false;
-    const vecA = new pc.Vec2();
-    const vecB = new pc.Vec3();
-    const vecC = new pc.Vec3();
-    const vecD = new pc.Vec3();
-    const panPoint = new pc.Vec3();
+    const vecA = new Vec2();
+    const vecB = new Vec3();
+    const vecC = new Vec3();
+    const vecD = new Vec3();
+    const panPoint = new Vec3();
     let grabbed = false;
     let panButton = 0;
 
-    editor.on('hotkey:shift', (state) => {
+    editor.on('hotkey:shift', (state: boolean) => {
         shiftKey = state;
     });
 
-    editor.on('viewport:update', (dt) => {
-        if (!panning) {
+    editor.on('viewport:update', (dt: number) => {
+        // only recompute + render when the pointer moved (set in tap:move / pan start),
+        // so holding the pan button without moving does not re-render every frame
+        if (!panning || !panDirty) {
             return;
         }
+        panDirty = false;
 
         const camera = editor.call('camera:current');
 
@@ -29,7 +38,7 @@ editor.once('viewport:load', (app) => {
             const rayDirection = vecC.set(0, 0, -1);
             const planeNormal = vecD.copy(camera.forward);
 
-            if (camera.camera.projection === pc.PROJECTION_PERSPECTIVE) {
+            if (camera.camera.projection === PROJECTION_PERSPECTIVE) {
                 rayDirection.copy(mouseWPos).sub(rayOrigin).normalize();
             } else {
                 rayOrigin.copy(mouseWPos);
@@ -39,7 +48,7 @@ editor.once('viewport:load', (app) => {
             const rayPlaneDot = planeNormal.dot(rayDirection);
             const planeDist = panPoint.dot(planeNormal);
             const pointPlaneDist = (planeNormal.dot(rayOrigin) - planeDist) / rayPlaneDot;
-            const pickedPos = rayDirection.scale(-pointPlaneDist).add(rayOrigin);
+            const pickedPos = rayDirection.mulScalar(-pointPlaneDist).add(rayOrigin);
 
             vecB.copy(panPoint).sub(pickedPos);
 
@@ -47,11 +56,9 @@ editor.once('viewport:load', (app) => {
                 camera.setPosition(camera.getPosition().add(vecB));
             }
         }
-
-        editor.call('viewport:render');
     });
 
-    const onPanStart = function (tap) {
+    const onPanStart = function (tap: ViewportTap): void {
         if (panning) {
             return;
         }
@@ -59,6 +66,7 @@ editor.once('viewport:load', (app) => {
         panButton = tap.button;
 
         editor.call('camera:focus:stop');
+        editor.call('camera:viewcube:stop');
         panning = true;
 
         const camera = editor.call('camera:current');
@@ -77,6 +85,12 @@ editor.once('viewport:load', (app) => {
             // distance to selected entity
             let aabb = editor.call('selection:aabb');
 
+            // ignore aabb if selected entity is the camera itself
+            const selection = editor.call('selector:items');
+            if (selection.length === 1 && selection[0].entity === camera) {
+                aabb = null;
+            }
+
             if (aabb) {
                 const dist = aabb.center.clone().sub(camera.getPosition()).length();
                 panPoint.copy(camera.camera.screenToWorld(vecA.x, vecA.y, dist));
@@ -86,7 +100,10 @@ editor.once('viewport:load', (app) => {
                 aabb = editor.call('entities:aabb', editor.call('entities:root'));
 
                 if (editor.call('entities:root')) {
-                    const dist = Math.max(aabb.halfExtents.length(), aabb.center.clone().sub(camera.getPosition()).length());
+                    const dist = Math.max(
+                        aabb.halfExtents.length(),
+                        aabb.center.clone().sub(camera.getPosition()).length()
+                    );
                     panPoint.copy(camera.camera.screenToWorld(vecA.x, vecA.y, dist));
                     grabbed = true;
                 } else {
@@ -95,11 +112,12 @@ editor.once('viewport:load', (app) => {
             }
         }
 
+        panDirty = true;
         editor.call('viewport:render');
     };
     editor.method('camera:pan:start', onPanStart);
 
-    editor.on('viewport:tap:start', (tap) => {
+    editor.on('viewport:tap:start', (tap: ViewportTap) => {
         if (panning || ((tap.button !== 0 || !shiftKey) && tap.button !== 1)) {
             return;
         }
@@ -107,7 +125,7 @@ editor.once('viewport:load', (app) => {
         onPanStart(tap);
     });
 
-    editor.on('viewport:tap:end', (tap) => {
+    editor.on('viewport:tap:end', (tap: ViewportTap) => {
         if (!panning || tap.button !== panButton) {
             return;
         }
@@ -116,7 +134,7 @@ editor.once('viewport:load', (app) => {
         editor.call('camera:history:stop', panCamera);
     });
 
-    editor.on('viewport:tap:move', (tap) => {
+    editor.on('viewport:tap:move', (tap: ViewportTap) => {
         if (!panning) {
             return;
         }
@@ -124,10 +142,11 @@ editor.once('viewport:load', (app) => {
         vecA.x = tap.x;
         vecA.y = tap.y;
 
+        panDirty = true;
         editor.call('viewport:render');
     });
 
-    editor.on('camera:toggle', (state) => {
+    editor.on('camera:toggle', (state: boolean) => {
         if (!state && panning) {
             panning = false;
             editor.call('camera:history:stop', panCamera);

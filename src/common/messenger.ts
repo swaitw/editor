@@ -1,13 +1,40 @@
 import { Events } from '@playcanvas/observer';
 
+import type { Transport } from '@/editor-api';
+
 const MESSENGER_RECONNECT_DELAY = 1000;
 const MESSENGER_PING_DELAY = 10000;
 const MESSENGER_PONG_DELAY = 5000;
 const MESSENGER_RESERVED_NAMES = ['connect', 'close', 'error', 'message'];
 
 class Messenger extends Events {
-    constructor() {
+    private _url: string;
+
+    private _reconnectDelay: number | null;
+
+    private _connecting: boolean;
+
+    private _connectAttempts: number;
+
+    private _connected: boolean;
+
+    private _pingTimeout: number | null;
+
+    private _pongTimeout: number | null;
+
+    private socket: WebSocket | null;
+
+    private _authenticated: boolean;
+
+    private _transport: Transport;
+
+    /**
+     * @param transport - Opens the messenger socket.
+     */
+    constructor(transport: Transport) {
         super();
+
+        this._transport = transport;
 
         this._url = '';
         this._reconnectDelay = null;
@@ -19,9 +46,15 @@ class Messenger extends Events {
         this._pingTimeout = null;
         this._pongTimeout = null;
 
-        this.on('welcome', (msg) => {
+        this.on('welcome', (msg: any) => {
             this._authenticated = true;
             this._ping();
+        });
+
+        // If the users connection is restored, reconnect immediately
+        window.addEventListener('online', () => {
+            this._connectAttempts = 0;
+            this.reconnect();
         });
     }
 
@@ -33,7 +66,7 @@ class Messenger extends Events {
         return this._authenticated;
     }
 
-    connect(url) {
+    connect(url: string) {
         if (this._connecting) {
             return;
         }
@@ -43,13 +76,12 @@ class Messenger extends Events {
         this._connecting = true;
         this._reconnectDelay = null;
 
-        this.socket = new WebSocket(this._url);
+        this.socket = this._transport.socket(this._url);
         this.socket.onopen = this._onopen.bind(this);
         this.socket.onmessage = this._onmessage.bind(this);
         this.socket.onerror = this._onerror.bind(this);
         this.socket.onclose = this._onclose.bind(this);
     }
-
 
     reconnect() {
         if (this._connecting || !this._url) {
@@ -58,6 +90,7 @@ class Messenger extends Events {
 
         if (this._connectAttempts >= 8) {
             console.log('messenger cannot reconnect');
+            this.emit('cannotConnect');
             return;
         }
 
@@ -70,11 +103,13 @@ class Messenger extends Events {
         }
 
         // start delay
-        this._reconnectDelay = setTimeout(() => {
-            this.connect(this._url);
-        }, MESSENGER_RECONNECT_DELAY);
+        this._reconnectDelay = setTimeout(
+            () => {
+                this.connect(this._url);
+            },
+            MESSENGER_RECONNECT_DELAY * (this._connectAttempts + 1)
+        );
     }
-
 
     _onopen() {
         console.log('messenger connected');
@@ -86,12 +121,7 @@ class Messenger extends Events {
         this.emit('connect');
     }
 
-
     _onclose() {
-        if (!this._connected) {
-            return;
-        }
-
         this._connected = false;
         this._authenticated = false;
 
@@ -103,15 +133,13 @@ class Messenger extends Events {
         this.reconnect();
     }
 
-
-    _onerror(error) {
+    _onerror(error: Event | Error) {
         this._connecting = false;
         console.error(error);
         this.emit('error', error);
     }
 
-
-    _onmessage(raw) {
+    _onmessage(raw: MessageEvent) {
         if (raw.data === 'pong') {
             this._onPong();
             return;
@@ -174,7 +202,7 @@ class Messenger extends Events {
         this._ping();
     }
 
-    authenticate(accessToken, type) {
+    authenticate(accessToken: string, type: string) {
         if (!this._connected) {
             return;
         }
@@ -186,7 +214,7 @@ class Messenger extends Events {
         });
     }
 
-    send(msg) {
+    send(msg: { name: string; [key: string]: unknown }) {
         if (!this._connected) {
             return;
         }
@@ -198,13 +226,12 @@ class Messenger extends Events {
         this.socket.send(JSON.stringify(msg));
     }
 
-
-    close(args) {
+    close(args?: { code?: number; reason?: string }) {
         if (!this._connected) {
             return;
         }
 
-        args = args || { };
+        args = args || {};
         args.code = args.code || 1000; // 1000 - CLOSE_NORMAL
         args.reason = args.reason || 'unknown';
 
@@ -217,9 +244,8 @@ class Messenger extends Events {
         }
     }
 
-
     // start watching project
-    projectWatch(id) {
+    projectWatch(id: string) {
         this.send({
             name: 'project.watch',
             target: {
@@ -231,7 +257,7 @@ class Messenger extends Events {
     }
 
     // stop watching project
-    projectUnwatch(id) {
+    projectUnwatch(id: string) {
         this.send({
             name: 'project.unwatch',
             target: {
@@ -243,7 +269,7 @@ class Messenger extends Events {
     }
 
     // start watching organization
-    organizationWatch(id) {
+    organizationWatch(id: string) {
         this.send({
             name: 'organization.watch',
             target: {
@@ -255,7 +281,7 @@ class Messenger extends Events {
     }
 
     // stop watching organization
-    organizationUnwatch(id) {
+    organizationUnwatch(id: string) {
         this.send({
             name: 'organization.unwatch',
             target: {

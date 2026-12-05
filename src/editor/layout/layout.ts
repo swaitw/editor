@@ -1,15 +1,16 @@
 import { Container, Panel } from '@playcanvas/pcui';
 
-import { createConsolePanel } from './layout-console.ts';
-import { Tooltip } from '../../common/pcui/element/element-tooltip.ts';
-import { AssetPanel } from '../assets/asset-panel.ts';
+import { Tooltip } from '@/common/pcui/element/element-tooltip';
+
+import { AssetPanel } from '../assets/asset-panel';
+
+import { createConsolePanel } from './layout-console';
 
 const createHierarchyPanel = () => {
     const hierarchyPanel = new Panel({
         headerText: 'HIERARCHY',
         id: 'layout-hierarchy',
         flex: true,
-        enabled: true,
         width: editor.call('localStorage:get', 'editor:layout:hierarchy:width') || 256,
         panelType: 'normal',
         scrollable: true,
@@ -80,7 +81,7 @@ const createAttributesPanel = () => {
         scrollable: true,
         resizable: 'left',
         resizeMin: 256,
-        resizeMax: 512
+        resizeMax: 600
     });
 
     attributesPanel.on('resize', () => {
@@ -96,17 +97,17 @@ const createAttributesPanel = () => {
     return attributesPanel;
 };
 
-const createSecondaryAttributesPanel = (hierarchyPanel) => {
+const createSecondaryAttributesPanel = (hierarchyPanel: { width: number }) => {
     const attributesSecondaryPanel = new Panel({
         headerText: 'INSPECTOR',
         id: 'layout-attributes-secondary',
         flex: true,
-        enabled: true,
         width: editor.call('localStorage:get', 'editor:layout:attributes-secondary:width') || 256,
         panelType: 'normal',
         collapsible: true,
         collapseHorizontally: true,
-        collapsed: editor.call('localStorage:get', 'editor:layout:attributes-secondary:collapse') || window.innerWidth <= 480,
+        collapsed:
+            editor.call('localStorage:get', 'editor:layout:attributes-secondary:collapse') || window.innerWidth <= 480,
         scrollable: true,
         resizable: 'left',
         resizeMin: 196,
@@ -133,7 +134,7 @@ editor.on('load', () => {
     const ignoreElements = /input|textarea/i;
 
     // don't prevent for certain cases
-    const shouldNotPrevent = (ignoreClasses, evt) => {
+    const shouldNotPrevent = (ignoreClasses: RegExp, evt: MouseEvent) => {
         if (evt.target) {
             if (ignoreClasses.test(evt.target.className)) {
                 return true;
@@ -150,36 +151,43 @@ editor.on('load', () => {
     };
 
     // prevent drag'n'select
-    window.addEventListener('mousedown', (evt) => {
-        if (shouldNotPrevent(ignoreMouseDownClasses, evt)) {
-            return;
-        }
+    window.addEventListener(
+        'mousedown',
+        (evt: MouseEvent) => {
+            if (shouldNotPrevent(ignoreMouseDownClasses, evt)) {
+                return;
+            }
 
-        // blur inputs
-        if (window.getSelection) {
-            const focusNode = window.getSelection().focusNode;
-            if (focusNode) {
-                if (focusNode.tagName === 'INPUT') {
-                    focusNode.blur();
-                } else if (focusNode.firstChild && focusNode.firstChild.tagName === 'INPUT') {
-                    focusNode.firstChild.blur();
+            // blur inputs
+            if (window.getSelection) {
+                const focusNode = window.getSelection().focusNode;
+                if (focusNode) {
+                    if (focusNode.tagName === 'INPUT') {
+                        focusNode.blur();
+                    } else if (focusNode.firstChild && focusNode.firstChild.tagName === 'INPUT') {
+                        focusNode.firstChild.blur();
+                    }
                 }
             }
-        }
 
-        // prevent default will prevent blur, dragstart and selection
-        evt.preventDefault();
-    }, false);
-
+            // prevent default will prevent blur, dragstart and selection
+            evt.preventDefault();
+        },
+        false
+    );
 
     // prevent default context menu
-    window.addEventListener('contextmenu', (evt) => {
-        if (shouldNotPrevent(ignoreContextMenuClasses, evt)) {
-            return;
-        }
+    window.addEventListener(
+        'contextmenu',
+        (evt: MouseEvent) => {
+            if (shouldNotPrevent(ignoreContextMenuClasses, evt)) {
+                return;
+            }
 
-        evt.preventDefault();
-    }, false);
+            evt.preventDefault();
+        },
+        false
+    );
 
     // main container
     const root = new Container({
@@ -241,7 +249,7 @@ editor.on('load', () => {
     editor.method('layout.attributes', () => {
         return attributesPanel;
     });
-    editor.on('permissions:writeState', (state) => {
+    editor.on('permissions:writeState', (state: boolean) => {
         attributesPanel.enabled = state;
     });
 

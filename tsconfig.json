@@ -2,26 +2,19 @@
     "compilerOptions": {
         "allowSyntheticDefaultImports": true,
         "allowImportingTsExtensions": true,
-        "baseUrl": ".",
         "checkJs": true,
         "module": "esnext",
         "skipLibCheck": true,
         "noEmit": true,
         "target": "esnext",
+        "useDefineForClassFields": false,
         "moduleResolution": "bundler",
         "outDir": "dist",
-        "lib": ["es6", "dom", "webworker"]
+        "lib": ["es2023", "dom", "webworker"],
+        "paths": {
+            "@/*": ["./src/*"]
+        }
     },
-    "include": [
-        "src",
-        "modules",
-        "test",
-        "eslint.config.mjs",
-        "rollup.config.mjs",
-        "types.d.ts"
-    ],
-    "exclude": [
-        "src/wasm",
-        "src/modules/pcui-diff.js"
-    ]
+    "include": ["src", "scripts", "test", "eslint.config.mjs", "vite.config.mjs", "types.d.ts"],
+    "exclude": ["src/wasm", "test/editor-api"]
 }

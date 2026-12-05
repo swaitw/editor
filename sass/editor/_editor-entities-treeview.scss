@@ -1,7 +1,16 @@
 @use "sass:map";
 
 .entities-treeview {
-    height: 100%;
+    flex-grow: 1;
+    flex-shrink: 0;
+    min-height: 100%;
+
+    .pcui-treeview-item-text {
+        flex-shrink: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+    }
 
     // template instance icon
     .pcui-treeview-item.template-instance {
@@ -43,8 +52,60 @@
     }
 }
 
+.entities-treeview-visibility-toggle {
+    position: absolute;
+    right: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 26px;
+    height: 24px;
+    margin: 0;
+    padding: 0;
+    font-size: 14px;
+    line-height: 1;
+    color: transparent;
+    border: none;
+    border-radius: 0;
+    background: none;
+    box-shadow: none !important;
+    outline: none;
+
+    &:hover,
+    &:focus {
+        color: $text-primary;
+    }
+
+    &.entities-treeview-row-hovered {
+        color: rgba($text-primary, 0.7);
+        background-color: $bcg-dark;
+    }
+
+    &.entities-treeview-visibility-hidden {
+        color: $text-secondary;
+
+        &::after {
+            @include strike-through(4px, calc(50% - 2px), $right: 4px);
+        }
+
+        &:hover {
+            color: $text-primary;
+        }
+    }
+}
+
+.entities-context-menu-hide {
+    .pcui-menu-item-content > .pcui-label:not(.pcui-menu-item-shortcut)[data-icon] {
+        position: relative;
+
+        &::after {
+            @include strike-through(-2px, calc(50% - 2px), $width: calc(1em + 4px));
+        }
+    }
+}
+
 .entities-treeview-user-marker-container {
-    margin-left: auto;
+    flex-shrink: 0;
 }
 
 .entities-treeview-user-marker {
@@ -52,4 +113,28 @@
     margin-right: 4px;
     width: 8px;
     height: 8px;
+}
+
+#layout-hierarchy.entity-picker-mode {
+    .entities-treeview-visibility-toggle {
+        &:hover,
+        &:focus {
+            color: rgba($text-primary, 0.8);
+        }
+
+        &.entities-treeview-row-hovered {
+            color: rgba($text-primary, 0.8);
+            background-color: $bcg-dark;
+        }
+
+        &.entities-treeview-visibility-hidden {
+            color: rgba($text-primary, 0.55);
+
+            &:hover,
+            &:focus,
+            &.entities-treeview-row-hovered {
+                color: rgba($text-primary, 0.8);
+            }
+        }
+    }
 }

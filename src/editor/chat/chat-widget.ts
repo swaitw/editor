@@ -1,6 +1,6 @@
 import { Panel, Button, Container, TextInput } from '@playcanvas/pcui';
 
-import { LegacyTooltip } from '../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
 
 editor.once('load', () => {
     const root = editor.call('layout.root');
@@ -11,7 +11,7 @@ editor.once('load', () => {
         collapsed: true,
         collapsible: true,
         headerText: 'CHAT',
-        hidden: !editor.call('permissions:read') || editor.call('viewport:expand:state')
+        hidden: !editor.call('permissions:read')
     });
     viewport.append(chatPanel);
 
@@ -23,31 +23,21 @@ editor.once('load', () => {
         chatPanel.style.transition = 'height 100ms, width 100ms';
     }, 100);
 
-    editor.on('permissions:set', (level) => {
-        chatPanel.hidden = !level || editor.call('viewport:expand:state');
+    editor.on('permissions:set', (level: string | number | null) => {
+        chatPanel.hidden = !level;
     });
-
-    const assetPanel = editor.call('layout.assets');
-
-    const adjustPosition = () => {
-        chatPanel.style.bottom = assetPanel.collapsed ? '36px' : '4px';
-    };
-
-    adjustPosition();
-    assetPanel.on('collapse', adjustPosition);
-    assetPanel.on('expand', adjustPosition);
 
     editor.method('chat:panel', () => {
         return chatPanel;
     });
 
-    editor.on('viewport:expand', (state) => {
-        chatPanel.hidden = state;
-    });
-
-    chatPanel.element.addEventListener('mouseover', () => {
-        editor.emit('viewport:hover', false);
-    }, false);
+    chatPanel.dom.addEventListener(
+        'mouseover',
+        () => {
+            editor.emit('viewport:hover', false);
+        },
+        false
+    );
 
     // notification icon
     const notify = new Button({
@@ -56,8 +46,8 @@ editor.once('load', () => {
     });
     chatPanel.header.append(notify);
 
-    const tooltipNotify = LegacyTooltip.attach({
-        target: notify.element,
+    const tooltipNotify = TooltipHandle.attach({
+        target: notify.dom,
         text: 'Notifications (enabled)',
         align: 'bottom',
         root: root
@@ -144,8 +134,7 @@ editor.once('load', () => {
 
     typersMultiple.appendChild(document.createTextNode(' users are typing...'));
 
-
-    editor.on('chat:typing', (count, ids) => {
+    editor.on('chat:typing', (count: number, ids: string[]) => {
         let color;
         if (count === 0) {
             if (typersLast) {
@@ -161,7 +150,7 @@ editor.once('load', () => {
             // user
             const user = editor.call('users:get', ids[0]);
             color = editor.call('users:color', user && user.id, 'hex');
-            typersSingleUser.textContent = user && user.username || 'user';
+            typersSingleUser.textContent = (user && user.username) || 'user';
             typersSingleUser.style.color = color;
         } else if (count === 2) {
             if (typersLast) {
@@ -172,12 +161,12 @@ editor.once('load', () => {
             // userA
             const userA = editor.call('users:get', ids[0]);
             color = editor.call('users:color', userA && userA.id, 'hex');
-            typersDoubleUserA.textContent = userA && userA.username || 'user';
+            typersDoubleUserA.textContent = (userA && userA.username) || 'user';
             typersDoubleUserA.style.color = color;
             // userB
             const userB = editor.call('users:get', ids[1]);
             color = editor.call('users:color', userB && userB.id, 'hex');
-            typersDoubleUserB.textContent = userB && userB.username || 'userB';
+            typersDoubleUserB.textContent = (userB && userB.username) || 'userB';
             typersDoubleUserB.style.color = color;
         } else {
             if (typersLast) {
@@ -185,7 +174,7 @@ editor.once('load', () => {
             }
             typersLast = typersMultiple;
             typersMultiple.classList.add('active');
-            typersMultipleUsers.textContent = count;
+            typersMultipleUsers.textContent = String(count);
         }
     });
 
@@ -202,7 +191,7 @@ editor.once('load', () => {
 
     let lastMessage = null;
 
-    editor.on('chat:post', (type, msg, element) => {
+    editor.on('chat:post', (type: string | number, msg: string, element: HTMLElement) => {
         if (!chatPanel.collapsed) {
             lastMessage = element;
         }
@@ -216,11 +205,11 @@ editor.once('load', () => {
         number.classList.add('notify');
 
         if (!number.classList.contains('typing')) {
-            number.textContent = messagesNumber;
+            number.textContent = String(messagesNumber);
         }
     });
 
-    editor.on('chat:typing', (typing, ids) => {
+    editor.on('chat:typing', (typing: number, ids: string[]) => {
         if (!chatPanel.collapsed) {
             return;
         }
@@ -236,7 +225,7 @@ editor.once('load', () => {
                 number.style.color = '';
             }
         } else {
-            number.textContent = messagesNumber;
+            number.textContent = String(messagesNumber);
             number.classList.remove('typing');
             number.style.color = '';
         }
@@ -249,8 +238,8 @@ editor.once('load', () => {
     });
     chatPanel.append(messages);
 
-    messages.innerElement.addEventListener('contextmenu', (evt) => {
-        if (evt.target.tagName !== 'A') {
+    messages.innerElement.addEventListener('contextmenu', (evt: MouseEvent) => {
+        if (!(evt.target instanceof HTMLElement) || evt.target.tagName !== 'A') {
             return;
         }
 
@@ -304,7 +293,7 @@ editor.once('load', () => {
     const clear = document.createElement('div');
     clear.innerHTML = '&#57650;';
     clear.classList.add('clear');
-    input.element.appendChild(clear);
+    input.dom.appendChild(clear);
 
     const onTypingEnd = function () {
         if (typingTimeout) {
@@ -320,12 +309,16 @@ editor.once('load', () => {
         editor.call('chat:typing', false);
     };
 
-    clear.addEventListener('click', () => {
-        input.value = '';
-        onTypingEnd();
-    }, false);
+    clear.addEventListener(
+        'click',
+        () => {
+            input.value = '';
+            onTypingEnd();
+        },
+        false
+    );
 
-    input.on('change', (value) => {
+    input.on('change', (value: string) => {
         value = value.trim();
 
         if (value.length > 1024) {
@@ -352,16 +345,14 @@ editor.once('load', () => {
         }
     });
 
-    input.element.addEventListener('keydown', (evt) => {
-        if (evt.keyCode === 27) {
-            // esc
+    input.on('keydown', (evt: KeyboardEvent) => {
+        if (evt.key === 'Escape') {
             input.value = '';
             onTypingEnd();
-        } else if (evt.keyCode === 13) {
-            // enter
+        } else if (evt.key === 'Enter') {
             editor.call('chat:send', input.value);
             input.value = '';
             onTypingEnd();
         }
-    }, false);
+    });
 });

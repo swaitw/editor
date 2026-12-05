@@ -1,14 +1,19 @@
+import type { Observer } from '@playcanvas/observer';
 import { MenuItem } from '@playcanvas/pcui';
+
+import { formatShortcut } from '../../../common/utils';
 
 editor.once('load', () => {
     const menu = editor.call('menu:file');
 
     const settings = editor.call('editor:settings');
+    const ctrl = editor.call('hotkey:ctrl:string');
 
     // create save menu
     let item = new MenuItem({
         class: 'no-bottom-border',
         text: 'Save File',
+        shortcut: formatShortcut(`${ctrl}+S`),
         onIsEnabled: () => {
             return editor.call('editor:command:can:save');
         },
@@ -16,7 +21,6 @@ editor.once('load', () => {
             return editor.call('editor:command:save');
         }
     });
-    editor.call('menu:item:setShortcut', item, `${editor.call('hotkey:ctrl:string')}+S`);
     menu.append(item);
 
     item = new MenuItem({
@@ -31,15 +35,17 @@ editor.once('load', () => {
     });
     menu.append(item);
 
-    menu.append(new MenuItem({
-        text: 'Save All Files',
-        onIsEnabled: () => {
-            return editor.call('editor:command:can:saveAll');
-        },
-        onSelect: () => {
-            return editor.call('editor:command:saveAll');
-        }
-    }));
+    menu.append(
+        new MenuItem({
+            text: 'Save All Files',
+            onIsEnabled: () => {
+                return editor.call('editor:command:can:saveAll');
+            },
+            onSelect: () => {
+                return editor.call('editor:command:saveAll');
+            }
+        })
+    );
 
     // hotkeys
     editor.call('hotkey:register', 'save', {
@@ -51,42 +57,54 @@ editor.once('load', () => {
     });
 
     const ctxMenu = editor.call('files:contextmenu');
-    ctxMenu.append(new MenuItem({
-        text: 'Save',
-        onIsEnabled: () => {
-            const selected = editor.call('files:contextmenu:selected');
-            for (const doc of selected) {
-                const id = doc.get('id');
-                if (editor.call('editor:command:can:save', id)) {
-                    return true;
+    ctxMenu.append(
+        new MenuItem({
+            text: 'Save',
+            onIsEnabled: () => {
+                const selected = editor.call('files:contextmenu:selected');
+                for (let i = 0; i < selected.length; i++) {
+                    const doc = selected[i];
+                    const id = doc.get('id');
+                    if (editor.call('editor:command:can:save', id)) {
+                        return true;
+                    }
+                }
+            },
+            onSelect: () => {
+                const selected = editor.call('files:contextmenu:selected');
+                for (let i = 0; i < selected.length; i++) {
+                    const doc = selected[i];
+                    const id = doc.get('id');
+                    if (editor.call('editor:command:can:save', id)) {
+                        editor.call('editor:command:save', id);
+                    }
                 }
             }
-        },
-        onSelect: () => {
-            const selected = editor.call('files:contextmenu:selected');
-            for (const doc of selected) {
-                const id = doc.get('id');
-                if (editor.call('editor:command:can:save', id)) {
-                    editor.call('editor:command:save', id);
-                }
-            }
-        }
-    }));
+        })
+    );
 
     // documents currently being saved
-    const savingIndex = {};
+    const saving = new Set<string>();
+
+    // documents that need to be saved after the current save completes
+    const pendingSave = new Set<string>();
 
     // Returns true if we can save
-    editor.method('editor:command:can:save', (id) => {
-        if (editor.call('permissions:write') && editor.call('realtime:isConnected') && !editor.call('errors:hasRealtime')) {
+    editor.method('editor:command:can:save', (id?: string) => {
+        if (
+            editor.call('permissions:write') &&
+            editor.call('realtime:isConnected') &&
+            !editor.call('errors:hasRealtime')
+        ) {
             const focused = id || editor.call('documents:getFocused');
 
-            return focused &&
-                   !savingIndex[focused] &&
-                   !editor.call('documents:isLoading', focused) &&
-                   editor.call('documents:isDirty', focused);
+            return (
+                focused &&
+                !saving.has(focused) &&
+                !editor.call('documents:isLoading', focused) &&
+                editor.call('documents:isDirty', focused)
+            );
         }
-
 
         return false;
     });
@@ -99,10 +117,10 @@ editor.once('load', () => {
     }
 
     // Save document
-    const save = function (id) {
+    const save = function (id: string) {
         beforeSave();
 
-        savingIndex[id] = true;
+        saving.add(id);
 
         editor.emit('editor:command:save:start', id);
 
@@ -117,7 +135,7 @@ editor.once('load', () => {
             }
 
             // check if file is different first
-            editor.call('assets:contents:get', asset, (err, content) => {
+            editor.call('assets:contents:get', asset, (err: unknown, content: string) => {
                 if (err) {
                     console.error(err);
                     editor.emit('documents:save:error', uniqueId);
@@ -145,21 +163,34 @@ editor.once('load', () => {
     };
 
     // Save
-    editor.method('editor:command:save', (id) => {
+    editor.method('editor:command:save', (id?: string) => {
+        const docId = id || editor.call('documents:getFocused');
+
+        // If a save is already in progress for this document, mark it as pending
+        // so we save again after the current save completes
+        if (docId && saving.has(docId)) {
+            pendingSave.add(docId);
+            return;
+        }
+
         if (!editor.call('editor:command:can:save', id)) {
             return;
         }
 
-        save(id || editor.call('documents:getFocused'));
+        save(docId);
     });
 
     editor.method('editor:command:can:saveSelected', () => {
-        if (editor.call('permissions:write') && editor.call('realtime:isConnected') && !editor.call('errors:hasRealtime')) {
+        if (
+            editor.call('permissions:write') &&
+            editor.call('realtime:isConnected') &&
+            !editor.call('errors:hasRealtime')
+        ) {
             let hasDirty = false;
             const selected = editor.call('assets:selected');
             for (const doc of selected) {
                 const id = doc.get('id');
-                if (!savingIndex[id] && editor.call('documents:isDirty', id)) {
+                if (!saving.has(id) && editor.call('documents:isDirty', id)) {
                     hasDirty = true;
                     break;
                 }
@@ -167,7 +198,6 @@ editor.once('load', () => {
 
             return hasDirty;
         }
-
 
         return false;
     });
@@ -180,7 +210,7 @@ editor.once('load', () => {
         const selected = editor.call('assets:selected');
         for (const doc of selected) {
             const id = doc.get('id');
-            if (savingIndex[id] || !editor.call('documents:isDirty', id)) {
+            if (saving.has(id) || !editor.call('documents:isDirty', id)) {
                 continue;
             }
 
@@ -189,11 +219,15 @@ editor.once('load', () => {
     });
 
     editor.method('editor:command:can:saveAll', () => {
-        if (editor.call('permissions:write') && editor.call('realtime:isConnected') && !editor.call('errors:hasRealtime')) {
+        if (
+            editor.call('permissions:write') &&
+            editor.call('realtime:isConnected') &&
+            !editor.call('errors:hasRealtime')
+        ) {
             let hasDirty = false;
             const open = editor.call('documents:list');
             for (const id of open) {
-                if (!savingIndex[id] && editor.call('documents:isDirty', id)) {
+                if (!saving.has(id) && editor.call('documents:isDirty', id)) {
                     hasDirty = true;
                     break;
                 }
@@ -201,7 +235,6 @@ editor.once('load', () => {
 
             return hasDirty;
         }
-
 
         return false;
     });
@@ -213,7 +246,7 @@ editor.once('load', () => {
 
         const open = editor.call('documents:list');
         for (const id of open) {
-            if (savingIndex[id] || !editor.call('documents:isDirty', id)) {
+            if (saving.has(id) || !editor.call('documents:isDirty', id)) {
                 continue;
             }
 
@@ -221,54 +254,69 @@ editor.once('load', () => {
         }
     });
 
-    // Handle save success
-    editor.on('documents:save:success', (uniqueId) => {
+    // Handle save completion (success or error)
+    function onSaveComplete(id: string) {
+        saving.delete(id);
+
+        // If a save was requested while we were saving, trigger it now
+        if (pendingSave.has(id)) {
+            pendingSave.delete(id);
+            // Use setTimeout to allow the current save to fully complete before starting a new one
+            setTimeout(() => {
+                editor.call('editor:command:save', id);
+            }, 0);
+        }
+    }
+
+    editor.on('documents:save:success', (uniqueId: string) => {
         const asset = editor.call('assets:getUnique', uniqueId);
         editor.call('status:log', `Saved "${asset.get('name')}"`);
-
-        delete savingIndex[asset.get('id')];
+        onSaveComplete(asset.get('id'));
     });
 
-    // Handle save error
-    editor.on('documents:save:error', (uniqueId) => {
+    editor.on('documents:save:error', (uniqueId: string) => {
         const asset = editor.call('assets:getUnique', uniqueId);
         editor.call('status:error', `Could not save "${asset.get('name')}"`);
-
-        delete savingIndex[asset.get('id')];
+        onSaveComplete(asset.get('id'));
     });
 
     // When a document is marked as clean
     // we should delete any saving locks since it's fine
     // to re-save
-    editor.on('documents:dirty', (id, dirty) => {
+    editor.on('documents:dirty', (id: string, dirty: boolean) => {
         if (!dirty) {
-            if (savingIndex[id]) {
-                delete savingIndex[id];
+            if (saving.has(id)) {
+                saving.delete(id);
                 editor.call('status:clear');
             }
+            // Clear pending save since the document is now clean
+            pendingSave.delete(id);
         }
     });
 
     // if a document is loaded it either means it's loaded for the first time
     // or it's reloaded. In either case make sure we can save the document again
     // if we got disconnected in the meantime
-    editor.on('documents:load', (doc, asset, docEntry) => {
+    editor.on('documents:load', (_doc: unknown, asset: Observer, _docEntry?: unknown) => {
         const id = asset.get('id');
-        if (savingIndex[id]) {
-            delete savingIndex[id];
+        if (saving.has(id)) {
+            saving.delete(id);
             editor.call('status:clear');
         }
+        // Clear pending save since the document was reloaded
+        pendingSave.delete(id);
     });
 
-    // when we close a document remove it's saving status
-    editor.on('documents:close', (id) => {
-        if (savingIndex[id]) {
-            delete savingIndex[id];
+    // when we close a document remove its saving status
+    editor.on('documents:close', (id: string) => {
+        if (saving.has(id)) {
+            saving.delete(id);
             editor.call('status:clear');
         }
+        pendingSave.delete(id);
     });
 
-    editor.on('editor:command:save:start', (id) => {
+    editor.on('editor:command:save:start', (id: string) => {
         const asset = editor.call('assets:get', id);
         editor.call('status:log', `Saving "${asset.get('name')}"...`);
     });

@@ -1,9 +1,6 @@
+import type { Observer, ObserverList } from '@playcanvas/observer';
+import type { ElementArgs } from '@playcanvas/pcui';
 import { Element, Container, Button, Label, TextInput, BindingObserversToElement } from '@playcanvas/pcui';
-
-/**
- * @import { ObserverList } from '@playcanvas/observer';
- * @import { ElementArgs } from '@playcanvas/pcui';
- */
 
 const CLASS_ASSET_LIST = 'pcui-asset-list';
 const CLASS_ASSET_LIST_SELECTION_MODE = `${CLASS_ASSET_LIST}-selection-mode`;
@@ -18,27 +15,65 @@ const CLASS_ASSET_ITEM = `${CLASS_ASSET_LIST}-item`;
 const CLASS_ASSET_NOT_EVERYWHERE = `${CLASS_ASSET_LIST}-not-everywhere`;
 
 /**
- * @typedef AssetListArgs
- * @property {ObserverList} [assets] - The assets list
- * @property {string} [assetType] - An optional filter for a specific asset type.
- * @property {Function} [filterFn] - An optional filter function when determining which assets to
- * show with the asset picker.
- * @property {boolean} [allowDragDrop] - If true then this will enable drag and drop of assets on
- * the input. The function takes an asset observer as an argument and returns true or false.
+ * The arguments for the {@link AssetList} constructor.
  */
+type AssetListArgs = {
+    /** The assets list */
+    assets?: ObserverList;
+    /** An optional filter for a specific asset type. */
+    assetType?: string;
+    /** An optional filter function when determining which assets to show with the asset picker. */
+    filterFn?: (asset: any) => boolean;
+    /** If true then this will enable drag and drop of assets on the input. */
+    allowDragDrop?: boolean;
+    /** If true then this will enable rendering changes to the asset list. */
+    renderChanges?: boolean;
+    /** The initial value (array of asset ids) */
+    value?: number[];
+} & ElementArgs;
 
 /**
  * Element that can allows selecting multiple assets.
- *
- * @property {boolean} renderChanges If true the input will flash when changed.
  */
 class AssetList extends Element {
-    /**
-     * Creates a new AssetList.
-     *
-     * @param {AssetListArgs & ElementArgs} [args] - The arguments.
-     */
-    constructor(args = {}) {
+    private _container: Container;
+
+    private _assets: ObserverList | null;
+
+    private _assetType: string | null;
+
+    private _filterFn: ((asset: any) => boolean) | null;
+
+    private _btnSelectionMode: Button;
+
+    private _labelAddAssets: Label;
+
+    private _containerButtons: Container;
+
+    private _btnAdd: Button;
+
+    private _btnDone: Button;
+
+    private _searchInput: TextInput;
+
+    private _containerAssets: Container;
+
+    private _selectedAssets: number[];
+
+    private _indexAssets: Record<
+        number,
+        {
+            element: Container;
+            label: Label;
+            count: number;
+        }
+    > = {};
+
+    private _values: number[][];
+
+    renderChanges: boolean;
+
+    constructor(args: AssetListArgs = {}) {
         const container = new Container({
             flex: true
         });
@@ -160,11 +195,13 @@ class AssetList extends Element {
     _initializeDropTarget() {
         editor.call('drop:target', {
             ref: this,
-            filter: (type, dropData) => {
-                if (dropData.id && type.startsWith('asset') &&
+            filter: (type: string, dropData: any) => {
+                if (
+                    dropData.id &&
+                    type.startsWith('asset') &&
                     (!this._assetType || type === `asset.${this._assetType}`) &&
-                    parseInt(dropData.id, 10) !== this.value) {
-
+                    !this.value.includes(parseInt(dropData.id, 10))
+                ) {
                     const asset = this._assets.get(dropData.id);
                     if (!asset || asset.get('source')) {
                         return false;
@@ -172,7 +209,10 @@ class AssetList extends Element {
 
                     // if asset already added to every observer then
                     // return false
-                    if (this._indexAssets[dropData.id] && !this._indexAssets[dropData.id].element.class.contains(CLASS_ASSET_NOT_EVERYWHERE)) {
+                    if (
+                        this._indexAssets[dropData.id] &&
+                        !this._indexAssets[dropData.id].element.class.contains(CLASS_ASSET_NOT_EVERYWHERE)
+                    ) {
                         return false;
                     }
 
@@ -181,7 +221,7 @@ class AssetList extends Element {
 
                 return false;
             },
-            drop: (type, dropData) => {
+            drop: (type: string, dropData: any) => {
                 this._addAssets([parseInt(dropData.id, 10)]);
             }
         });
@@ -201,10 +241,10 @@ class AssetList extends Element {
         this._selectedAssets.length = 0;
     }
 
-    _addAssets(assets) {
+    _addAssets(assets: number[]) {
         this._btnDone.text = 'DONE';
 
-        assets.forEach((assetId) => {
+        assets.forEach((assetId: number) => {
             const entry = this._indexAssets[assetId] || this._createAssetItem(assetId);
             entry.count = this._values.length;
             entry.element.class.remove(CLASS_ASSET_NOT_EVERYWHERE);
@@ -213,7 +253,7 @@ class AssetList extends Element {
             }
 
             // add to all values
-            this._values.forEach((array) => {
+            this._values.forEach((array: number[] | undefined) => {
                 if (!array) {
                     return;
                 }
@@ -249,21 +289,23 @@ class AssetList extends Element {
 
         // pick assets and filter them
         this._pickAssets((assets) => {
-            this._selectedAssets = assets.filter((asset) => {
-                if (this._filterFn) {
-                    return this._filterFn(asset);
-                }
-
-                // do not allow picking legacy scripts
-                if (asset.get('type') === 'script') {
-                    const settings = editor.call('settings:project');
-                    if (settings && settings.get('useLegacyScripts')) {
-                        return false;
+            this._selectedAssets = assets
+                .filter((asset) => {
+                    if (this._filterFn) {
+                        return this._filterFn(asset);
                     }
-                }
 
-                return true;
-            }).map(a => parseInt(a.get('id'), 10));
+                    // do not allow picking legacy scripts
+                    if (asset.get('type') === 'script') {
+                        const settings = editor.call('settings:project');
+                        if (settings && settings.get('useLegacyScripts')) {
+                            return false;
+                        }
+                    }
+
+                    return true;
+                })
+                .map((a) => parseInt(a.get('id'), 10));
 
             this._btnAdd.enabled = this._selectedAssets.length > 0;
         });
@@ -281,7 +323,7 @@ class AssetList extends Element {
     }
 
     // Use search filter to filter which assets are visible or hidden
-    _onSearchChange(filter) {
+    _onSearchChange(filter: string) {
         if (!filter) {
             for (const id in this._indexAssets) {
                 this._indexAssets[id].element.hidden = false;
@@ -294,7 +336,7 @@ class AssetList extends Element {
             items.push([this._indexAssets[id].label.value, parseInt(id, 10)]);
         }
 
-        // TODO: use a class here instead of a global seach:items
+        // TODO: use a class here instead of a global search:items
         const results = editor.call('search:items', items, filter);
         for (const id in this._indexAssets) {
             if (results.indexOf(parseInt(id, 10)) === -1) {
@@ -303,11 +345,10 @@ class AssetList extends Element {
                 this._indexAssets[id].element.hidden = false;
             }
         }
-
     }
 
     // Opens asset picker and allows asset selection
-    _pickAssets(callback) {
+    _pickAssets(callback: (assets: Observer[]) => void) {
         editor.call('picker:asset', {
             type: this._assetType || '*',
             multi: true
@@ -323,7 +364,7 @@ class AssetList extends Element {
     }
 
     // Selects the specified asset
-    _selectAsset(asset) {
+    _selectAsset(asset: Observer) {
         editor.call('selector:set', 'asset', [asset]);
 
         let folder = null;
@@ -345,7 +386,7 @@ class AssetList extends Element {
     }
 
     // Creates a new element for the specified asset id
-    _createAssetItem(assetId) {
+    _createAssetItem(assetId: number) {
         let asset = this._assets.get(assetId);
 
         const container = new Container({
@@ -355,7 +396,7 @@ class AssetList extends Element {
             class: CLASS_ASSET_ITEM
         });
 
-        container.dom.setAttribute('data-asset-id', assetId);
+        container.dom.setAttribute('data-asset-id', assetId as any);
 
         const type = asset ? asset.get('type') : this._assetType;
         // add asset type class
@@ -400,7 +441,7 @@ class AssetList extends Element {
 
         let evtAssetAdd = null;
         if (!asset) {
-            evtAssetAdd = this._assets.on('add', (item) => {
+            evtAssetAdd = this._assets.on('add', (item: any) => {
                 if (item.get('id') !== assetId) {
                     return;
                 }
@@ -436,7 +477,7 @@ class AssetList extends Element {
         return entry;
     }
 
-    _removeAssetItem(assetId) {
+    _removeAssetItem(assetId: number) {
         const entry = this._indexAssets[assetId];
         if (!entry) {
             return;
@@ -446,7 +487,7 @@ class AssetList extends Element {
         this._btnDone.text = 'DONE';
 
         // remove from all values
-        this._values.forEach((array) => {
+        this._values.forEach((array: number[] | undefined) => {
             if (!array) {
                 return;
             }
@@ -463,7 +504,7 @@ class AssetList extends Element {
         }
     }
 
-    _updateValues(values) {
+    _updateValues(values: number[][]) {
         this._values = values;
 
         // zero counts of all existing asset items
@@ -476,11 +517,11 @@ class AssetList extends Element {
 
         // for every array in values add all
         // assets to the list
-        values.forEach((array) => {
+        values.forEach((array: number[] | undefined) => {
             if (!array) {
                 return;
             }
-            array.forEach((assetId) => {
+            array.forEach((assetId: number) => {
                 const entry = this._indexAssets[assetId] || this._createAssetItem(assetId);
                 entry.count++;
                 if (!appendedIndex[assetId]) {
@@ -511,7 +552,7 @@ class AssetList extends Element {
         return newValue;
     }
 
-    set value(value) {
+    set value(value: number | null) {
         if (!value) {
             value = null;
         }
@@ -537,20 +578,18 @@ class AssetList extends Element {
         // this is a lossy concept as it doesn't capture whether an asset id is only
         // in some observers
         const result = [];
-        let node = this._containerAssets.dom.childNodes[0];
-        while (node) {
+        for (let i = 0; i < this._containerAssets.dom.children.length; i++) {
+            const node = this._containerAssets.dom.children[i];
             const assetId = parseInt(node.getAttribute('data-asset-id'), 10);
             if (!isNaN(assetId)) {
                 result.push(assetId);
             }
-
-            node = node.nextSibling;
         }
 
         return result;
     }
 
-    set values(values) {
+    set values(values: (number | null)[]) {
         if (this._values.equals(values)) {
             return;
         }

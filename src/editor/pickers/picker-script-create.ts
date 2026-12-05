@@ -1,97 +1,122 @@
-import { LegacyLabel } from '../../common/ui/label.ts';
-import { LegacyOverlay } from '../../common/ui/overlay.ts';
-import { LegacyTextField } from '../../common/ui/text-field.ts';
+import { Label, Overlay, TextInput } from '@playcanvas/pcui';
+
+import { normalizeScriptName } from '@/common/script-names';
+
+const INVALID_FILENAME = 'Invalid filename';
 
 editor.once('load', () => {
-    let callback = null;
-    const filenameValid = /^[^0-9.#<>$+%!`&='{}@\\/:*?"|\n][^#<>$+%!`&='{}@\\/:*?"|\n]*$/;
+    let callback: ((name: string) => void) | null = null;
+    let extraValidate: ((filename: string) => string | null) | null = null;
 
-    // overlay
-    const overlay = new LegacyOverlay();
-    overlay.class.add('picker-script-create');
-    overlay.hidden = true;
+    const overlay = new Overlay({
+        class: 'picker-script-create',
+        clickable: true,
+        hidden: true
+    });
 
-    // label
-    const label = new LegacyLabel();
-    label.text = 'Enter script filename:';
-    label.class.add('text');
+    const label = new Label({
+        text: 'Enter script filename:'
+    });
     overlay.append(label);
 
-    const input = new LegacyTextField();
-    input.blurOnEnter = false;
-    input.renderChanges = false;
-    overlay.append(input);
-
-    const validate = new LegacyLabel();
-    validate.text = 'Invalid filename';
-    validate.class.add('validate');
+    const validate = new Label({
+        class: 'validate',
+        text: INVALID_FILENAME,
+        hidden: true
+    });
     overlay.append(validate);
 
-    input.element.addEventListener('keydown', (evt) => {
-        if (overlay.hidden) {
+    const input = new TextInput({
+        blurOnEnter: false,
+        keyChange: true
+    });
+    overlay.append(input);
+
+    // run the two checks in order; return the resolved name or an error message
+    const evaluate = (raw: string): { name: string | null; error: string | null } => {
+        const name = normalizeScriptName(raw);
+        if (name === null) {
+            return { name: null, error: INVALID_FILENAME };
+        }
+        const extra = extraValidate?.(name) ?? null;
+        return { name, error: extra };
+    };
+
+    const onInputChange = () => {
+        // empty input is the "neutral" state — show no error until the user types
+        if (!input.value) {
+            validate.hidden = true;
             return;
         }
+        const { error } = evaluate(input.value);
+        if (error) {
+            validate.text = error;
+            validate.hidden = false;
+        } else {
+            validate.hidden = true;
+        }
+    };
 
-        if (evt.keyCode === 13) {
-            // enter
-            let filename = input.value.trim();
-            if (!filename || !filenameValid.test(filename)) {
+    const onInputKeyDown = (evt: KeyboardEvent) => {
+        if (evt.key === 'Enter') {
+            if (!input.value) {
+                return;
+            }
+            const { name, error } = evaluate(input.value);
+            if (error) {
+                validate.text = error;
                 validate.hidden = false;
-            } else {
-                validate.hidden = true;
-
-                if (!filename.endsWith('.js') && !filename.endsWith('.mjs')) {
-                    filename += '.js';
-                }
-
-                if (callback) {
-                    callback(filename);
-                }
-
+                return;
+            }
+            if (name !== null) {
+                callback?.(name);
                 overlay.hidden = true;
             }
-        } else if (evt.keyCode === 27) {
-            // esc
+        }
+    };
+
+    const onWindowKeyDown = (evt: KeyboardEvent) => {
+        if (evt.key === 'Escape') {
+            evt.stopPropagation();
             overlay.hidden = true;
         }
-    }, false);
+    };
 
     const root = editor.call('layout.root');
     root.append(overlay);
 
+    overlay.on('show', () => {
+        input.on('change', onInputChange);
+        input.on('keydown', onInputKeyDown);
+        window.addEventListener('keydown', onWindowKeyDown, true);
+    });
 
-    // on overlay hide
     overlay.on('hide', () => {
+        input.unbind('change', onInputChange);
+        input.unbind('keydown', onInputKeyDown);
+        window.removeEventListener('keydown', onWindowKeyDown, true);
+        extraValidate = null;
+        validate.text = INVALID_FILENAME;
+        validate.hidden = true;
         editor.emit('picker:script-create:close');
     });
 
-    editor.method('picker:script-create:validate', (filename) => {
-        if (!filename || !filenameValid.test(filename)) {
-            return false;
-        }
-        if (!filename.endsWith('.js') && !filename.endsWith('.mjs')) {
-            filename += '.js';
-        }
+    editor.method('picker:script-create:validate', normalizeScriptName);
 
-        return filename;
-
-    });
-
-    // call picker
-    editor.method('picker:script-create', (fn, string) => {
-        callback = fn || null;
-
-        // show overlay
+    editor.method('picker:script-create', (fn, string, validator) => {
+        callback = fn ?? null;
+        extraValidate = validator ?? null;
         overlay.hidden = false;
+        validate.text = INVALID_FILENAME;
         validate.hidden = true;
-        input.value = string || '';
-
-        setTimeout(() => {
-            input.elementInput.focus();
-        }, 100);
+        input.value = string ?? '';
+        // surface validation immediately for any seeded value so the user sees a colliding seed
+        if (input.value) {
+            onInputChange();
+        }
+        input.focus(true);
     });
 
-    // close picker
     editor.method('picker:script-create:close', () => {
         overlay.hidden = true;
     });

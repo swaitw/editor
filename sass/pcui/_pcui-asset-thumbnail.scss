@@ -21,12 +21,9 @@
             padding-top: 3px;
         }
 
-        &.type-template::before {
-            padding-top: 4px; // fix misaligned font icon
-        }
-
+        &.type-template::before,
         &.type-font-source::before {
-            padding-top: 4px; // fix misaligned font icon
+            padding-top: 4px;
         }
     }
 
@@ -43,6 +40,18 @@
 
     > .flip-y {
         transform: scale(1, -1);
+    }
+
+    // a font preview needs the font loaded, so show a placeholder until it has drawn
+    &.pcui-asset-thumb-font-pending {
+        > canvas {
+            display: none;
+        }
+
+        &::before {
+            content: 'Aa';
+            margin: auto;
+        }
     }
 
     &.pcui-asset-thumb-empty::before {

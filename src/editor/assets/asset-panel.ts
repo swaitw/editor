@@ -1,4 +1,5 @@
 import { Observer } from '@playcanvas/observer';
+import type { ObserverList, EventHandle } from '@playcanvas/observer';
 import {
     Element,
     GridViewItem,
@@ -15,15 +16,19 @@ import {
     Label,
     BindingObserversToElement
 } from '@playcanvas/pcui';
+import type { GridViewItemArgs, PanelArgs } from '@playcanvas/pcui';
 
-import { CLASS_ERROR } from '../../common/pcui/constants.ts';
-import { AssetThumbnail } from '../../common/pcui/element/element-asset-thumbnail.ts';
-import { DropTarget } from '../../common/pcui/element/element-drop-target.ts';
-import { TableCell } from '../../common/pcui/element/element-table-cell.ts';
-import { TableRow } from '../../common/pcui/element/element-table-row.ts';
-import { Table } from '../../common/pcui/element/element-table.ts';
-import { tooltip, tooltipSimpleItem } from '../../common/tooltips.ts';
-import { bytesToHuman, naturalCompare } from '../../common/utils.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
+import { AssetThumbnail } from '@/common/pcui/element/element-asset-thumbnail';
+import type { DropManager } from '@/common/pcui/element/element-drop-manager';
+import { DropTarget } from '@/common/pcui/element/element-drop-target';
+import { Table } from '@/common/pcui/element/element-table';
+import { TableCell } from '@/common/pcui/element/element-table-cell';
+import { TableRow } from '@/common/pcui/element/element-table-row';
+import { TooltipHandle } from '@/common/tooltips';
+import { bytesToHuman, naturalCompare } from '@/common/utils';
+import { config } from '@/editor/config';
+import type { AssetObserver } from '@/editor-api';
 
 const CLASS_ROOT = 'pcui-asset-panel';
 const CLASS_LEFT = `${CLASS_ROOT}-left`;
@@ -87,7 +92,7 @@ const TYPES = {
 };
 
 // types of assets that can be double clicked
-const DBL_CLICKABLES = {
+const OPENABLE_TYPES = {
     folder: true,
     css: true,
     json: true,
@@ -133,7 +138,19 @@ function randomColor() {
 
 // Helper class for asset grid view item
 class AssetGridViewItem extends GridViewItem {
-    constructor(args) {
+    thumbnail: AssetThumbnail;
+
+    containerUsers: Container;
+
+    progress: Progress;
+
+    asset: AssetObserver;
+
+    private _asset: AssetObserver;
+
+    private _evtName: EventHandle;
+
+    constructor(args: GridViewItemArgs & { assets: ObserverList }) {
         super(args);
 
         this.class.add(CLASS_ASSET_GRID_ITEM);
@@ -186,7 +203,7 @@ class AssetGridViewItem extends GridViewItem {
         }
     }
 
-    link(asset) {
+    link(asset: AssetObserver) {
         super.link(asset, 'name');
 
         this._asset = asset;
@@ -240,39 +257,200 @@ class AssetGridViewItem extends GridViewItem {
  * view. Also shows the project's folders in a treeview on the left. Allows filtering of assets by
  * type and by searching in various ways. Allows creating new assets and moving assets to different
  * folders.
- *
- * @property {DropManager} The drop manager to support drag and drop.
- * @property {ObserverList} assets The asset list to display.
- * @property {Observer} currentFolder The current folder.
- * @property {Table} detailsView The details view.
- * @property {TreeView} foldersView The folders view.
- * @property {GridView} gridView The grid view.
- * @property {string} viewMode The current view mode. Can be one of:
- * AssetPanel.VIEW_LARGE_GRID,
- * AssetPanel.VIEW_SMALL_GRID,
- * AssetPanel.VIEW_DETAILS
- * @property {Element} activeView The current active view (details or gridview)
- * @property {Progress} progressBar The progress bar
- * @property {SelectInput} dropdownType The type dropdown
- * @property {string[]} assetTypes A specific list of asset types to use during filtering
- * @property {TextInput} searchInput The search filter text input
- * @property {Observer[]} selectedAssets The selected assets
- * @property {Observer[]} visibleAssets The assets that are currently visible in the asset panel.
- * @property {boolean} showSourceAssets If false source assets will not be displayed
- * @property {boolean} suspendSelectionEvents If true selection events will not the editor's selector to be affected
- * @property {boolean} suspendFiltering If true changes to filters will not re-filter the asset panel.
- * @property {boolean} writePermissions If false then only a read-only view will be shown
  */
 class AssetPanel extends Panel {
+    static readonly VIEW_LARGE_GRID = 'lgrid';
+
+    static readonly VIEW_SMALL_GRID = 'sgrid';
+
+    static readonly VIEW_DETAILS = 'details';
+
+    static readonly LEGACY_SCRIPTS_ID = LEGACY_SCRIPTS_ID;
+
+    private _containerControls: Container;
+
+    private _tooltips: TooltipHandle[];
+
+    private _btnNew: Button;
+
+    private _btnDelete: Button;
+
+    private _btnBack: Button;
+
+    private _btnLargeGrid: Button;
+
+    private _btnSmallGrid: Button;
+
+    private _btnDetailsView: Button;
+
     /**
-     * Creates new AssetPanel.
-     *
-     * @param {object} args - The arguments
+     * The type dropdown
      */
-    constructor(args) {
-        args = Object.assign({
-            headerText: 'ASSETS'
-        }, args);
+    private _dropdownType: SelectInput;
+
+    /**
+     * The search filter text input
+     */
+    private _searchInput: TextInput;
+
+    private _btnClearSearch: Button;
+
+    private _containerLeft: Container;
+
+    private _containerFolders: Container;
+
+    /**
+     * The folders view
+     */
+    private _foldersView: TreeView;
+
+    private _foldersViewRoot: TreeViewItem;
+
+    private _foldersIndex: Record<number, TreeViewItem>;
+
+    private _foldersWaitingParent: Record<string, Set<number>>;
+
+    private _legacyScriptsIndex: Record<string, Observer>;
+
+    private _hoveredAsset: Observer | undefined | null;
+
+    private _eventsDropManager: EventHandle[];
+
+    private _foldersDropTarget: DropTarget;
+
+    private _tableDropTarget: DropTarget;
+
+    private _gridViewDropTarget: DropTarget;
+
+    private _containerProgress: Container;
+
+    /**
+     * The progress bar
+     */
+    private _progressBar: Progress;
+
+    /**
+     * The details view
+     */
+    private _detailsView: Table;
+
+    /**
+     * The grid view
+     */
+    private _gridView: GridView;
+
+    /**
+     * The current view mode. Can be one of:
+     * AssetPanel.VIEW_LARGE_GRID,
+     * AssetPanel.VIEW_SMALL_GRID,
+     * AssetPanel.VIEW_DETAILS
+     */
+    private _viewMode:
+        typeof AssetPanel.VIEW_LARGE_GRID | typeof AssetPanel.VIEW_SMALL_GRID | typeof AssetPanel.VIEW_DETAILS;
+
+    private _rowsIndex: Record<string, TableRow>;
+
+    private _gridIndex: Record<string, AssetGridViewItem>;
+
+    private _usersIndex: Record<
+        string,
+        {
+            elements: Element[];
+            color: string;
+        }
+    >;
+
+    /**
+     * If true changes to filters will not re-filter the asset panel.
+     */
+    private _suspendFiltering: boolean;
+
+    /**
+     * If true selection events will not the editor's selector to be affected
+     */
+    private _suspendSelectEvents: boolean;
+
+    /**
+     * True while an arrow key is moving the selection, so listeners can tell keyboard
+     * navigation from an explicit pick
+     */
+    private _keyboardSelect = false;
+
+    /**
+     * Last selected asset still to be scrolled into view, once filtering (e.g. a folder switch) shows it
+     */
+    private _revealAssetId: number | null = null;
+
+    private _eventsEditor: EventHandle[];
+
+    private _assetListEvents: EventHandle[];
+
+    private _assetEvents: Record<string, EventHandle[]>;
+
+    /**
+     * If false source assets will not be displayed
+     */
+    private _showSourceAssets: boolean;
+
+    private _prevSelectorItems: AssetObserver[];
+
+    private _prevSelectorType: string;
+
+    private _selectorItems: AssetObserver[];
+
+    private _selectorType: string;
+
+    /**
+     * The selected assets
+     */
+    private _selectedAssets: AssetObserver[];
+
+    /**
+     * A specific list of asset types to use during filtering
+     */
+    assetTypes: string[];
+
+    /**
+     * The current folder
+     */
+    private _currentFolder: Observer;
+
+    /**
+     * If false then only a read-only view will be shown
+     */
+    private _writePermissions: boolean;
+
+    /**
+     * The asset list to display
+     */
+    private _assets: ObserverList;
+
+    /**
+     * The drop manager to support drag and drop
+     */
+    private _dropManager: DropManager;
+
+    private _searchTags: string[];
+
+    private _searchPreviousValue: string;
+
+    validateAssetsFn?: (asset: AssetObserver) => boolean;
+
+    constructor(
+        args: PanelArgs & {
+            dropManager: any;
+            viewMode?:
+                typeof AssetPanel.VIEW_LARGE_GRID | typeof AssetPanel.VIEW_SMALL_GRID | typeof AssetPanel.VIEW_DETAILS;
+            writePermissions?: boolean;
+            assets?: ObserverList;
+        }
+    ) {
+        args = Object.assign(
+            {
+                headerText: 'ASSETS'
+            },
+            args
+        );
 
         args.flex = true;
         args.flexDirection = 'row';
@@ -289,11 +467,19 @@ class AssetPanel extends Panel {
         this.header.append(this._containerControls);
         // stop click events so that the asset panel is only collapsed when you
         // click on the title
-        this._containerControls.on('click', evt => evt.stopPropagation());
+        this._containerControls.on('click', (evt: MouseEvent) => evt.stopPropagation());
 
         this._tooltips = [];
 
         // header controls
+
+        const tooltip = TooltipHandle.make({
+            text: 'Add Asset',
+            align: 'bottom',
+            class: 'pcui-tooltip-clipboard',
+            root: editor.call('layout.root')
+        });
+        tooltip.hidden = true;
 
         // button to create new asset
         this._btnNew = new Button({
@@ -302,9 +488,12 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
         this._btnNew.on('click', this._onClickNew.bind(this));
+        this._btnNew.on('hover', () => {
+            tooltip.attach(this._btnNew.dom);
+            tooltip.text = 'Add Asset';
+            tooltip.class.toggle('inactive', !this._btnNew.enabled);
+        });
         this._containerControls.append(this._btnNew);
-
-        this._createTooltip('Add Asset', this._btnNew);
 
         // button to delete asset
         this._btnDelete = new Button({
@@ -313,9 +502,12 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
         this._btnDelete.on('click', this._onClickDelete.bind(this));
+        this._btnDelete.on('hover', () => {
+            tooltip.attach(this._btnDelete.dom);
+            tooltip.text = 'Delete Asset';
+            tooltip.class.toggle('inactive', !this._btnDelete.enabled);
+        });
         this._containerControls.append(this._btnDelete);
-
-        this._createTooltip('Delete Asset', this._btnDelete);
 
         // button to go up on folder
         this._btnBack = new Button({
@@ -323,10 +515,16 @@ class AssetPanel extends Panel {
             enabled: false,
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
-        this._btnBack.on('click', this._onClickBack.bind(this));
+        this._btnBack.on('click', () => {
+            this.navigateBack();
+            tooltip.class.toggle('inactive', !this._btnBack.enabled);
+        });
+        this._btnBack.on('hover', () => {
+            tooltip.attach(this._btnBack.dom);
+            tooltip.text = 'Go one folder up';
+            tooltip.class.toggle('inactive', !this._btnBack.enabled);
+        });
         this._containerControls.append(this._btnBack);
-
-        this._createTooltip('Go one folder up', this._btnBack);
 
         // contains view mode buttons
         const containerBtn = new Container({
@@ -342,9 +540,12 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
         this._btnLargeGrid.on('click', this._onClickLargeGrid.bind(this));
+        this._btnLargeGrid.on('hover', () => {
+            tooltip.attach(this._btnLargeGrid.dom);
+            tooltip.text = 'Large Icons';
+            tooltip.class.remove('inactive');
+        });
         containerBtn.append(this._btnLargeGrid);
-
-        this._createTooltip('Large Icons', this._btnLargeGrid);
 
         // show small grid view mode
         this._btnSmallGrid = new Button({
@@ -352,9 +553,12 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
         this._btnSmallGrid.on('click', this._onClickSmallGrid.bind(this));
+        this._btnSmallGrid.on('hover', () => {
+            tooltip.attach(this._btnSmallGrid.dom);
+            tooltip.text = 'Small Icons';
+            tooltip.class.remove('inactive');
+        });
         containerBtn.append(this._btnSmallGrid);
-
-        this._createTooltip('Small Icons', this._btnSmallGrid);
 
         // show details view mode
         this._btnDetailsView = new Button({
@@ -362,19 +566,22 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_SMALL, CLASS_HIDE_ON_COLLAPSE]
         });
         this._btnDetailsView.on('click', this._onClickDetailsView.bind(this));
+        this._btnDetailsView.on('hover', () => {
+            tooltip.attach(this._btnDetailsView.dom);
+            tooltip.text = 'Details';
+            tooltip.class.remove('inactive');
+        });
         containerBtn.append(this._btnDetailsView);
-
-        this._createTooltip('Details', this._btnDetailsView);
 
         // asset type dropdown filter
         const dropdownTypeOptions = Object.keys(TYPES)
-        .filter(type => type !== 'bundle' || editor.call('users:hasFlag', 'hasBundles'))
-        .map((type) => {
-            return {
-                v: type,
-                t: TYPES[type]
-            };
-        });
+            .filter((type: string) => type !== 'bundle' || editor.call('users:hasFlag', 'hasBundles'))
+            .map((type: string) => {
+                return {
+                    v: type,
+                    t: TYPES[type]
+                };
+            });
         this._dropdownType = new SelectInput({
             options: dropdownTypeOptions,
             value: 'all',
@@ -386,6 +593,12 @@ class AssetPanel extends Panel {
 
         this._containerControls.append(this._dropdownType);
         this._dropdownType.on('change', this._onDropDownTypeChange.bind(this));
+
+        this._dropdownType._labelValue.on('hover', () => {
+            tooltip.attach(this._dropdownType._labelValue.dom);
+            tooltip.text = 'Filter by Type';
+            tooltip.class.remove('inactive');
+        });
 
         // search input filter
         this._searchInput = new TextInput({
@@ -415,9 +628,12 @@ class AssetPanel extends Panel {
             class: [CLASS_BTN_STORE, CLASS_HIDE_ON_COLLAPSE]
         });
         btnStore.on('click', this._onClickStore.bind(this));
+        btnStore.on('hover', () => {
+            tooltip.attach(btnStore.dom);
+            tooltip.text = 'Open Store';
+            tooltip.class.remove('inactive');
+        });
         this._containerControls.append(btnStore);
-
-        this._createTooltip('Open Store', btnStore);
 
         // resizable container for a scrollable folders container
         this._containerLeft = new Container({
@@ -486,7 +702,7 @@ class AssetPanel extends Panel {
             flexDirection: 'row'
         });
         this._progressBar = new Progress();
-        this._progressBar.on('change', (value) => {
+        this._progressBar.on('change', (value: number) => {
             if (value >= 100) {
                 // update view mode to show
                 // the appropriate panels and hide the
@@ -507,25 +723,29 @@ class AssetPanel extends Panel {
         this._detailsView = new Table({
             scrollable: true,
             hidden: true,
-            columns: [{
-                title: 'Name',
-                width: '40%',
-                minWidth: 100,
-                sortKey: 'name',
-                sortFn: this._sortByName.bind(this)
-            }, {
-                title: 'Type',
-                width: '25%',
-                minWidth: 70,
-                sortKey: 'type',
-                sortFn: this._sortByType.bind(this)
-            }, {
-                title: 'Size',
-                width: '10%',
-                minWidth: 60,
-                sortKey: 'file.size',
-                sortFn: this._sortByFileSize.bind(this)
-            }],
+            columns: [
+                {
+                    title: 'Name',
+                    width: '40%',
+                    minWidth: 100,
+                    sortKey: 'name',
+                    sortFn: this._sortByName.bind(this)
+                },
+                {
+                    title: 'Type',
+                    width: '25%',
+                    minWidth: 70,
+                    sortKey: 'type',
+                    sortFn: this._sortByType.bind(this)
+                },
+                {
+                    title: 'Size',
+                    width: '10%',
+                    minWidth: 60,
+                    sortKey: 'file.size',
+                    sortFn: this._sortByFileSize.bind(this)
+                }
+            ],
             defaultSortColumn: 0,
             createRowFn: this._createDetailsViewRow.bind(this),
             getRowFn: this._getDetailsViewRow.bind(this),
@@ -558,9 +778,43 @@ class AssetPanel extends Panel {
 
         this._detailsView.on('select', this._onSelectAssetElement.bind(this));
         this._detailsView.on('deselect', this._onDeselectAssetElement.bind(this));
+        this._detailsView.on('activate', (row: TableRow) => {
+            const asset = (row as any).asset;
+            if (asset && OPENABLE_TYPES[asset.get('type')]) {
+                this._openAsset(asset);
+            }
+            if (asset) {
+                this.emit('activate', asset.legacyScript || asset);
+            }
+        });
 
         this._gridView.on('select', this._onSelectAssetElement.bind(this));
         this._gridView.on('deselect', this._onDeselectAssetElement.bind(this));
+        this._gridView.on('activate', (item: GridViewItem) => {
+            const asset = (item as AssetGridViewItem).asset;
+            if (asset && OPENABLE_TYPES[asset.get('type')]) {
+                this._openAsset(asset);
+            }
+            if (asset) {
+                this.emit('activate', (item as any).asset.legacyScript || asset);
+            }
+        });
+
+        // flag selections made by arrow-key navigation; the views select in their own keydown
+        // handlers, which run after this capture listener
+        const onNavKeyDown = (evt: KeyboardEvent) => {
+            if (evt.key.startsWith('Arrow')) {
+                this._keyboardSelect = true;
+                setTimeout(() => {
+                    this._keyboardSelect = false;
+                });
+            }
+        };
+        this._detailsView.dom.addEventListener('keydown', onNavKeyDown, true);
+        this._gridView.dom.addEventListener('keydown', onNavKeyDown, true);
+
+        this._gridView.on('filter:end', () => this._revealAsset());
+        this._detailsView.on('filter:end', () => this._revealAsset());
 
         this._eventsEditor = [];
         this._eventsEditor.push(editor.on('selector:change', this._onSelectorChange.bind(this)));
@@ -616,7 +870,6 @@ class AssetPanel extends Panel {
                 shift: true,
                 callback: () => this._onPasteAssets(true)
             });
-
         });
 
         this.on('hideToRoot', () => {
@@ -625,18 +878,6 @@ class AssetPanel extends Panel {
             editor.call('hotkey:unregister', 'asset:paste');
             editor.call('hotkey:unregister', 'asset:paste:keepFolderStructure');
         });
-    }
-
-    _createTooltip(text, target) {
-        const item = tooltipSimpleItem({
-            text: text
-        });
-        tooltip().attach({
-            container: item,
-            target: target,
-            align: 'bottom'
-        });
-        this._tooltips.push(item);
     }
 
     _onCopyAssets() {
@@ -652,7 +893,7 @@ class AssetPanel extends Panel {
         editor.call('assets:copy', selectedAssets);
     }
 
-    _onPasteAssets(keepFolderStructure) {
+    _onPasteAssets(keepFolderStructure?: boolean) {
         if (!this._writePermissions) {
             return;
         }
@@ -668,14 +909,24 @@ class AssetPanel extends Panel {
         editor.call('assets:paste', this.currentFolder, keepFolderStructure);
     }
 
+    // Sorts assets to have folders above and other files below
+    _sortByFolder(a: AssetObserver | Observer, b: AssetObserver | Observer) {
+        return +(b.get('type') === 'folder') - +(a.get('type') === 'folder');
+    }
+
     // Sorts assets by name (case insensitive). Keeps legacy scripts folder on top always.
-    _sortByName(a, b, ascending) {
+    _sortByName(a: AssetObserver | Observer, b: AssetObserver | Observer, ascending: boolean) {
         // keep legacy script folder on top
         if (a === LEGACY_SCRIPTS_FOLDER_ASSET) {
             return -1;
         }
         if (b === LEGACY_SCRIPTS_FOLDER_ASSET) {
             return 1;
+        }
+
+        const folderDiff = this._sortByFolder(a, b);
+        if (folderDiff) {
+            return folderDiff;
         }
 
         const nameA = (a.get('name') || '').toLowerCase();
@@ -684,9 +935,8 @@ class AssetPanel extends Panel {
         return ascending ? comp : -comp;
     }
 
-
     // Sorts assets by type. Keeps legacy scripts folder on top always.
-    _sortByType(a, b, ascending) {
+    _sortByType(a: AssetObserver | Observer, b: AssetObserver | Observer, ascending: boolean) {
         // keep legacy script folder on top
         if (a === LEGACY_SCRIPTS_FOLDER_ASSET) {
             return -1;
@@ -695,8 +945,14 @@ class AssetPanel extends Panel {
             return 1;
         }
 
+        const folderDiff = this._sortByFolder(a, b);
+        if (folderDiff) {
+            return folderDiff;
+        }
+
         const typeA = a.get('type');
         const typeB = b.get('type');
+
         if (typeA < typeB) {
             return ascending ? -1 : 1;
         }
@@ -707,13 +963,18 @@ class AssetPanel extends Panel {
     }
 
     // Sorts assets by file size. Keeps legacy scripts folder on top always.
-    _sortByFileSize(a, b, ascending) {
+    _sortByFileSize(a: AssetObserver | Observer, b: AssetObserver | Observer, ascending: boolean) {
         // keep legacy script folder on top
         if (a === LEGACY_SCRIPTS_FOLDER_ASSET) {
             return -1;
         }
         if (b === LEGACY_SCRIPTS_FOLDER_ASSET) {
             return 1;
+        }
+
+        const folderDiff = this._sortByFolder(a, b);
+        if (folderDiff) {
+            return folderDiff;
         }
 
         const sizeA = parseInt(a.get('file.size'), 10);
@@ -741,8 +1002,8 @@ class AssetPanel extends Panel {
         // is created by the panel or passed in.
         const menu = editor.call('assets:contextmenu:create');
         const rect = this._btnNew.dom.getBoundingClientRect();
-        menu.position(rect.right, rect.top);
         menu.hidden = false;
+        menu.position(rect.right, rect.top);
     }
 
     // Shows asset delete picker
@@ -755,11 +1016,6 @@ class AssetPanel extends Panel {
         if (type === 'asset') {
             editor.call('assets:delete:picker', editor.call('selector:items'));
         }
-    }
-
-    // Goes up on folder
-    _onClickBack() {
-        this.navigateBack();
     }
 
     // Sets view mode to large grid
@@ -782,13 +1038,19 @@ class AssetPanel extends Panel {
         if (this._suspendFiltering) {
             return;
         }
+
         this.filter();
+
+        this._dropdownType.class.toggle('asset-filter-specific', this._dropdownType.value !== 'all');
     }
 
     // Convert string in form "tag1, tag2" to an array
     // of strings like so: "tag1", "tag2"
-    _processTagsString(str) {
-        return str.trim().split(',').map(s => s.trim());
+    _processTagsString(str: string) {
+        return str
+            .trim()
+            .split(',')
+            .map((s) => s.trim());
     }
 
     // switch folder to selected asset
@@ -807,11 +1069,11 @@ class AssetPanel extends Panel {
 
         const suspendFiltering = this._suspendFiltering;
         this._suspendFiltering = true;
-        this.currentFolder = (path.length ? this._assets.get(path[path.length - 1]) : null);
+        this.currentFolder = path.length ? this._assets.get(path[path.length - 1]) : null;
         this._suspendFiltering = suspendFiltering;
     }
 
-    _parseSearchTags(searchQuery) {
+    _parseSearchTags(searchQuery: string) {
         let tags = searchQuery.match(REGEX_TAGS);
         if (!tags) {
             return;
@@ -835,7 +1097,7 @@ class AssetPanel extends Panel {
     }
 
     // Analyzes tags first and then re-filters assets
-    _onSearchInputChange(value) {
+    _onSearchInputChange(value: string) {
         this._searchTags = null;
         value = value.trim();
 
@@ -878,31 +1140,72 @@ class AssetPanel extends Panel {
         }
     }
 
-    // Handle double click of asset element
-    _onAssetDblClick(evt, asset) {
-        evt.stopPropagation();
-        evt.preventDefault();
+    _focusFirstVisibleItem() {
+        if (this._viewMode === AssetPanel.VIEW_DETAILS) {
+            const row = this._detailsView.dom.querySelector('tbody > tr[tabindex]:not(.pcui-hidden)') as HTMLElement;
+            if (row?.ui instanceof TableRow) {
+                row.ui.selected = true;
+                row.ui.focus();
+            }
+        } else {
+            const children = this._gridView.dom.childNodes;
+            for (let i = 0; i < children.length; i++) {
+                const child = children[i];
+                const el = child as any;
+                if (el.ui instanceof AssetGridViewItem && !el.ui.hidden) {
+                    el.ui.selected = true;
+                    el.ui.focus();
+                    return;
+                }
+            }
+        }
+    }
 
+    _focusAssetItem(assetId: number) {
+        if (this._viewMode === AssetPanel.VIEW_DETAILS) {
+            const row = this._rowsIndex[assetId];
+            if (row && !row.hidden) {
+                row.selected = true;
+                row.focus();
+            }
+        } else {
+            const item = this._gridIndex[assetId];
+            if (item && !item.hidden) {
+                item.selected = true;
+                item.focus();
+            }
+        }
+    }
+
+    // Open / activate an asset based on its type
+    _openAsset(asset: AssetObserver) {
         const type = asset.get('type');
         if (type === 'folder') {
+            const view = this._viewMode === AssetPanel.VIEW_DETAILS ? this._detailsView : this._gridView;
+            // focus the folder's first item without selecting it, as navigating back does, or an
+            // open asset picker would take it as the pick
+            view.once('filter:end', () => {
+                this._suspendSelectEvents = true;
+                this._focusFirstVisibleItem();
+                this._suspendSelectEvents = false;
+            });
+
             this.currentFolder = asset;
 
-            // restore previous selection after
-            // double clicking into a folder
+            // restore previous selection after navigating into a folder
             if (this._prevSelectorItems) {
                 editor.call('selector:set', this._prevSelectorType, this._prevSelectorItems);
             }
         } else if (type === 'sprite' || type === 'textureatlas') {
-            // show sprite editor
             editor.call('picker:sprites', asset);
-        } else if (type === 'css' ||
-                    type === 'html' ||
-                    type === 'json' ||
-                    type === 'script' ||
-                    type === 'shader' ||
-                    type === 'text') {
-
-            // show code editor
+        } else if (
+            type === 'css' ||
+            type === 'html' ||
+            type === 'json' ||
+            type === 'script' ||
+            type === 'shader' ||
+            type === 'text'
+        ) {
             if (type === 'script' && config.project.settings.useLegacyScripts) {
                 editor.call('assets:edit', asset);
             } else {
@@ -921,7 +1224,7 @@ class AssetPanel extends Panel {
     }
 
     // Creates drop target for one asset dropped upon another
-    _createAssetDropTarget(target) {
+    _createAssetDropTarget(target: Element | HTMLElement) {
         const dropTarget = new DropTarget(target, {
             hole: true,
             passThrough: true,
@@ -936,14 +1239,14 @@ class AssetPanel extends Panel {
     }
 
     // Returns true if the dragged type and data are valid assets
-    _onAssetDropFilter(type, data) {
+    _onAssetDropFilter(type: string, data: { id?: string; ids?: string[] }) {
         // check if type is asset and if it's a valid int id (legacy scripts have string ids)
         if (type.startsWith('asset') && this._writePermissions) {
             if (data.id) {
                 return !!parseInt(data.id, 10);
             }
             if (data.ids) {
-                return data.ids.filter(id => parseInt(id, 10)).length === data.ids.length;
+                return data.ids.filter((id) => parseInt(id, 10)).length === data.ids.length;
             }
         }
 
@@ -951,7 +1254,7 @@ class AssetPanel extends Panel {
     }
 
     // Called when we drop an asset on a drop target.
-    _onAssetDrop(type, data) {
+    _onAssetDrop(type: string, data: { id?: string; ids?: string[] }) {
         if (this._hoveredAsset === undefined || !type || !type.startsWith('asset') || !this._writePermissions) {
             return;
         }
@@ -991,7 +1294,7 @@ class AssetPanel extends Panel {
     }
 
     // Called when we start dragging an asset element
-    _onAssetDragStart(evt, asset) {
+    _onAssetDragStart(evt: DragEvent | null, asset: AssetObserver) {
         if (evt) {
             evt.preventDefault();
             evt.stopPropagation();
@@ -1002,7 +1305,7 @@ class AssetPanel extends Panel {
         }
 
         let type = `asset.${asset.get('type')}`;
-        let data = {};
+        let data: Record<string, any> = {};
 
         if (asset.legacyScript) {
             data.filename = asset.legacyScript.get('filename');
@@ -1019,13 +1322,14 @@ class AssetPanel extends Panel {
             if (selectorItems.indexOf(asset) !== -1) {
                 const ids = [];
                 for (let i = 0; i < selectorItems.length; i++) {
+                    const item = selectorItems[i];
                     // don't allow multi-path dragging
-                    const curPath = selectorItems[i].get('path');
+                    const curPath = item.get('path');
                     if (path.length !== curPath.length || path[path.length - 1] !== curPath[path.length - 1]) {
                         return;
                     }
 
-                    ids.push(parseInt(selectorItems[i].get('id'), 10));
+                    ids.push(parseInt(item.get('id'), 10));
                 }
 
                 type = 'assets';
@@ -1068,7 +1372,7 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onAssetHover(asset) {
+    _onAssetHover(asset: AssetObserver) {
         if (this._hoveredAsset === asset) {
             return;
         }
@@ -1094,8 +1398,8 @@ class AssetPanel extends Panel {
             // do not allow source assets in bundle
             if (hoveredType === 'bundle') {
                 const sourceAssets = dropData.ids
-                .map(id => this._assets.get(id))
-                .filter(asset => asset && asset.get('source'));
+                    .map((id) => this._assets.get(id))
+                    .filter((asset) => asset && asset.get('source'));
 
                 if (sourceAssets.length) {
                     return;
@@ -1131,7 +1435,8 @@ class AssetPanel extends Panel {
         const hoveredPath = asset.get('path');
         if (dropData.ids) {
             for (let i = 0; i < dropData.ids.length; i++) {
-                if (hoveredPath.indexOf(dropData.ids[i]) !== -1) {
+                const id = dropData.ids[i];
+                if (hoveredPath.indexOf(id) !== -1) {
                     return;
                 }
             }
@@ -1145,7 +1450,7 @@ class AssetPanel extends Panel {
     }
 
     // Update the hovered asset
-    _setHoveredAsset(asset) {
+    _setHoveredAsset(asset: AssetObserver | null | undefined) {
         if (this._hoveredAsset === asset) {
             return;
         }
@@ -1164,7 +1469,9 @@ class AssetPanel extends Panel {
                 }
             }
 
-            const folder = this._hoveredAsset ? this._foldersIndex[this._hoveredAsset.get('id')] : this._foldersViewRoot;
+            const folder = this._hoveredAsset
+                ? this._foldersIndex[this._hoveredAsset.get('id')]
+                : this._foldersViewRoot;
             if (folder) {
                 folder.class.remove(CLASS_ASSET_HIGHLIGHTED);
                 this._foldersView.showDragHandle(null);
@@ -1187,7 +1494,9 @@ class AssetPanel extends Panel {
                 }
             }
 
-            const folder = this._hoveredAsset ? this._foldersIndex[this._hoveredAsset.get('id')] : this._foldersViewRoot;
+            const folder = this._hoveredAsset
+                ? this._foldersIndex[this._hoveredAsset.get('id')]
+                : this._foldersViewRoot;
             if (folder) {
                 folder.class.add(CLASS_ASSET_HIGHLIGHTED);
                 this._foldersView.showDragHandle(folder);
@@ -1195,14 +1504,14 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onAssetHoverEnd(asset) {
+    _onAssetHoverEnd(asset: AssetObserver) {
         if (this._hoveredAsset === asset) {
             this._setHoveredAsset(undefined);
         }
     }
 
     // Creates a table row for the details view for the specified asset.
-    _createDetailsViewRow(asset) {
+    _createDetailsViewRow(asset: AssetObserver) {
         const row = new TableRow();
 
         // store asset in row for reference
@@ -1211,21 +1520,13 @@ class AssetPanel extends Panel {
         // store row in index
         this._rowsIndex[asset.get('id')] = row;
 
-        const isLegacyScriptFolder = (asset === LEGACY_SCRIPTS_FOLDER_ASSET);
+        const isLegacyScriptFolder = asset === LEGACY_SCRIPTS_FOLDER_ASSET;
         if (isLegacyScriptFolder) {
             row.class.add(CLASS_LEGACY_SCRIPTS_FOLDER);
         }
 
         if (!asset.get('source') && !editor.call('assets:used:get', asset.get('id'))) {
             row.class.add(CLASS_ASSET_NOT_REFERENCED);
-        }
-
-        let domDblClick;
-
-        // folder dbl click
-        if (DBL_CLICKABLES[asset.get('type')]) {
-            domDblClick = evt => this._onAssetDblClick(evt, asset);
-            row.dom.addEventListener('dblclick', domDblClick);
         }
 
         let onMouseDown;
@@ -1244,28 +1545,38 @@ class AssetPanel extends Panel {
             row.dom.draggable = true;
 
             // this allows dragging that gets disabled by layout.js
-            onMouseDown = evt => evt.stopPropagation();
+            onMouseDown = (evt) => evt.stopPropagation();
             row.dom.addEventListener('mousedown', onMouseDown);
 
-            onDragStart = evt => this._onAssetDragStart(evt, asset);
+            onDragStart = (evt: DragEvent) => this._onAssetDragStart(evt, asset);
             row.dom.addEventListener('dragstart', onDragStart);
         }
 
+        // Context menu - custom handler that allows clicks on empty row space (not covered by cells)
+        // to bubble up to the detailsView's context menu handler which enables paste
+        const contextMenuAsset = asset.legacyScript || asset;
+        const onContextMenu = (evt: MouseEvent) => {
+            // If clicked directly on the row element (not on a child cell), let the event
+            // bubble up to the detailsView's handler which shows the context menu with paste enabled
+            if (evt.target === row.dom) {
+                return;
+            }
 
-        // context menu (TODO: change this when the context menu becomes a PCUI element)
-        editor.call('assets:contextmenu:attach', row, asset.legacyScript || asset);
+            evt.stopPropagation();
+            evt.preventDefault();
+            editor.call('assets:contextmenu:show', contextMenuAsset, evt.clientX, evt.clientY);
+        };
+        row.dom.addEventListener('contextmenu', onContextMenu);
 
         // clean up
-        row.on('destroy', (dom) => {
+        row.on('destroy', (dom: HTMLElement) => {
             delete this._rowsIndex[asset.get('id')];
+            dom.removeEventListener('contextmenu', onContextMenu);
             if (onMouseDown) {
                 dom.removeEventListener('mousedown', onMouseDown);
             }
             if (onDragStart) {
                 dom.removeEventListener('dragstart', onDragStart);
-            }
-            if (domDblClick) {
-                dom.removeEventListener('dblclick', domDblClick);
             }
         });
 
@@ -1398,17 +1709,17 @@ class AssetPanel extends Panel {
     }
 
     // Returns row in details view for this asset
-    _getDetailsViewRow(asset) {
+    _getDetailsViewRow(asset: AssetObserver) {
         return this._rowsIndex[asset.get('id')];
     }
 
     // Applies specified function to all elements for that asset
-    _applyFnToAssetElements(asset, fn) {
+    _applyFnToAssetElements(asset: AssetObserver, fn: (element: TreeViewItem | AssetGridViewItem | TableRow) => void) {
         const id = asset.get('id');
 
         // do folders first so that they will not be focused
         // when clicking the arrows in the grid view
-        let element = this._foldersIndex[id];
+        let element: TreeViewItem | GridViewItem | TableRow = this._foldersIndex[id];
         if (element) {
             fn(element);
         }
@@ -1424,16 +1735,14 @@ class AssetPanel extends Panel {
         }
     }
 
-    _setAssetSelected(asset, selected) {
+    _setAssetSelected(asset: AssetObserver, selected: boolean) {
         this._applyFnToAssetElements(asset, (element) => {
-            if (element.selected !== selected) {
-                element.selected = selected;
-            }
+            element.selected = selected;
         });
     }
 
     // update element based on asset task status
-    _setElementTaskStatus(element, asset) {
+    _setElementTaskStatus(element: TreeViewItem | TableRow | AssetGridViewItem, asset: AssetObserver) {
         element.class.remove(CLASS_TASK_RUNNING);
         element.class.remove(CLASS_TASK_FAILED);
 
@@ -1446,7 +1755,6 @@ class AssetPanel extends Panel {
                     progress.class.add(CLASS_ERROR);
                 }
             }
-
         } else if (task === 'running') {
             element.class.add(CLASS_TASK_RUNNING);
             if (element.showProgress) {
@@ -1462,7 +1770,7 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onSelectAssetElement(element) {
+    _onSelectAssetElement(element: TableRow | AssetGridViewItem) {
         if (this._suspendSelectEvents) {
             return;
         }
@@ -1471,10 +1779,10 @@ class AssetPanel extends Panel {
         }
 
         editor.call('selector:add', 'asset', element.asset.legacyScript || element.asset);
-        this.emit('select', element.asset.legacyScript || element.asset);
+        this.emit('select', element.asset.legacyScript || element.asset, this._keyboardSelect);
     }
 
-    _onDeselectAssetElement(element) {
+    _onDeselectAssetElement(element: TableRow | AssetGridViewItem) {
         if (this._suspendSelectEvents) {
             return;
         }
@@ -1486,18 +1794,18 @@ class AssetPanel extends Panel {
         this.emit('deselect', element.asset.legacyScript || element.asset);
     }
 
-    _onSelectorChange(type, assets) {
+    _onSelectorChange(type: string, assets: AssetObserver[]) {
         this._prevSelectorType = this._selectorType;
         this._prevSelectorItems = this._selectorItems;
         this._selectorType = type;
         this._selectorItems = assets;
 
         this._suspendSelectEvents = true;
-        this.selectedAssets = (type === 'asset' ? assets : []);
+        this.selectedAssets = type === 'asset' ? assets : [];
         this._suspendSelectEvents = false;
     }
 
-    _createUserIndicator(userId, userEntry, container) {
+    _createUserIndicator(userId: string, userEntry: { elements: Element[]; color: string }, container: Container) {
         const indicator = new Element({
             class: CLASS_USER_INDICATOR
         });
@@ -1517,7 +1825,7 @@ class AssetPanel extends Panel {
     }
 
     // Called when we receive remote users' selector state
-    _onSelectorSync(userId, data) {
+    _onSelectorSync(userId: string, data: { type: string; ids?: (string | number)[] }) {
         let userEntry = this._usersIndex[userId];
         if (userEntry) {
             let i = userEntry.elements.length;
@@ -1536,7 +1844,7 @@ class AssetPanel extends Panel {
         };
         this._usersIndex[userId] = userEntry;
 
-        data.ids.forEach((assetId) => {
+        data.ids.forEach((assetId: string | number) => {
             const gridItem = this._gridIndex[assetId];
             if (gridItem) {
                 this._createUserIndicator(userId, userEntry, gridItem.containerUsers);
@@ -1549,7 +1857,7 @@ class AssetPanel extends Panel {
         });
     }
 
-    _onAddLegacyScript(script) {
+    _onAddLegacyScript(script: Observer) {
         script.set('type', 'script'); // this seems to be needed for the inspector to work
 
         let fakeAsset = this._legacyScriptsIndex[script.get('filename')];
@@ -1569,7 +1877,7 @@ class AssetPanel extends Panel {
         this._addAsset(fakeAsset, -1, true);
     }
 
-    _onRemoveLegacyScript(script) {
+    _onRemoveLegacyScript(script: Observer) {
         const asset = this._legacyScriptsIndex[script.get('filename')];
         if (asset) {
             this._removeAsset(asset);
@@ -1578,7 +1886,7 @@ class AssetPanel extends Panel {
         delete this._legacyScriptsIndex[script.get('filename')];
     }
 
-    _addAsset(asset, index, addToDetailsView) {
+    _addAsset(asset: AssetObserver, index: number, addToDetailsView: boolean) {
         const id = asset.get('id');
 
         // init events
@@ -1594,30 +1902,36 @@ class AssetPanel extends Panel {
         // if it's a target asset then update it if its references
         // change
         if (!asset.get('source')) {
-            this._assetEvents[id].push(editor.on(`assets:used:${id}`, (used) => {
-                this._onAssetUsedChange(asset, used);
-            }));
+            this._assetEvents[id].push(
+                editor.on(`assets:used:${id}`, (used) => {
+                    this._onAssetUsedChange(asset, used);
+                })
+            );
         }
 
         // change asset path
-        this._assetEvents[id].push(asset.on('path:set', (path, oldPath) => {
-            this._onAssetPathChange(asset, path, oldPath);
-        }));
+        this._assetEvents[id].push(
+            asset.on('path:set', (path, oldPath) => {
+                this._onAssetPathChange(asset, path, oldPath);
+            })
+        );
 
-        this._assetEvents[id].push(asset.on('task:set', (value) => {
-            this._onAssetTaskChange(asset, value);
-        }));
+        this._assetEvents[id].push(
+            asset.on('task:set', () => {
+                this._onAssetTaskChange(asset);
+            })
+        );
 
         // add to grid view
         this._addGridItem(asset, index);
 
         // add to details view
         if (addToDetailsView) {
-            this._detailsView.addObserver(asset, index);
+            this._detailsView.addObserver(asset);
         }
     }
 
-    _addGridItem(asset, index) {
+    _addGridItem(asset: AssetObserver, index: number) {
         const item = new AssetGridViewItem({
             assets: this._assets
         });
@@ -1627,20 +1941,12 @@ class AssetPanel extends Panel {
 
         this._setElementTaskStatus(item, asset);
 
-        const isLegacyScriptFolder = (asset === LEGACY_SCRIPTS_FOLDER_ASSET);
+        const isLegacyScriptFolder = asset === LEGACY_SCRIPTS_FOLDER_ASSET;
         if (isLegacyScriptFolder) {
             item.class.add(CLASS_LEGACY_SCRIPTS_FOLDER);
         }
 
         this._gridIndex[asset.get('id')] = item;
-
-        let domDblClick;
-
-        // folder dbl click
-        if (DBL_CLICKABLES[asset.get('type')]) {
-            domDblClick = evt => this._onAssetDblClick(evt, asset);
-            item.dom.addEventListener('dblclick', domDblClick);
-        }
 
         // context menu
         editor.call('assets:contextmenu:attach', item, asset.legacyScript || asset);
@@ -1661,26 +1967,22 @@ class AssetPanel extends Panel {
             });
 
             // this allows dragging that gets disabled by layout.js
-            onMouseDown = (evt) => {
+            onMouseDown = (evt: MouseEvent) => {
                 evt.stopPropagation();
             };
 
             item.dom.addEventListener('mousedown', onMouseDown);
 
-            onDragStart = evt => this._onAssetDragStart(evt, asset);
+            onDragStart = (evt: DragEvent) => this._onAssetDragStart(evt, asset);
             item.dom.addEventListener('dragstart', onDragStart);
         }
 
         item.on('destroy', (dom) => {
-            if (domDblClick) {
-                dom.removeEventListener('dblclick', domDblClick);
-            }
-
             if (onMouseDown) {
                 dom.removeEventListener('mousedown', onMouseDown);
             }
             if (onDragStart) {
-                dom.removeEventListener('dragStart', onDragStart);
+                dom.removeEventListener('dragstart', onDragStart);
             }
 
             delete this._gridIndex[asset.get('id')];
@@ -1699,10 +2001,10 @@ class AssetPanel extends Panel {
         return item;
     }
 
-    _removeAsset(asset) {
+    _removeAsset(asset: AssetObserver) {
         const id = asset.get('id');
         if (this._assetEvents[id]) {
-            this._assetEvents[id].forEach(evt => evt.unbind());
+            this._assetEvents[id].forEach((evt) => evt.unbind());
             delete this._assetEvents[id];
         }
 
@@ -1745,7 +2047,7 @@ class AssetPanel extends Panel {
         }
     }
 
-    _moveAsset(asset, index) {
+    _moveAsset(asset: AssetObserver, index: number) {
         const suspendEvents = this._suspendSelectEvents;
         this._suspendSelectEvents = true;
 
@@ -1775,7 +2077,7 @@ class AssetPanel extends Panel {
         this._suspendSelectEvents = suspendEvents;
     }
 
-    _onAssetPathChange(asset, path, oldPath) {
+    _onAssetPathChange(asset: AssetObserver, path: number[], oldPath: number[]) {
         // show or hide based on filters
         const row = this._rowsIndex[asset.get('id')];
         if (row) {
@@ -1788,7 +2090,6 @@ class AssetPanel extends Panel {
         }
 
         if (asset.get('type') === 'folder') {
-
             // early out if the asset has the same parent
             if (path[path.length - 1] === oldPath[oldPath.length - 1]) {
                 return;
@@ -1821,13 +2122,13 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onAssetTaskChange(asset) {
+    _onAssetTaskChange(asset: AssetObserver) {
         this._applyFnToAssetElements(asset, (element) => {
             this._setElementTaskStatus(element, asset);
         });
     }
 
-    _addFolder(asset) {
+    _addFolder(asset: AssetObserver) {
         const id = asset.get('id');
 
         // find parent
@@ -1853,7 +2154,7 @@ class AssetPanel extends Panel {
             return;
         }
 
-        const isLegacyScriptFolder = (asset === LEGACY_SCRIPTS_FOLDER_ASSET);
+        const isLegacyScriptFolder = asset === LEGACY_SCRIPTS_FOLDER_ASSET;
 
         const treeItem = new TreeViewItem({
             text: asset.get('name'),
@@ -1882,7 +2183,7 @@ class AssetPanel extends Panel {
             this._assetEvents[id] = [];
         }
 
-        let evtName = asset.on('name:set', (value) => {
+        let evtName = asset.on('name:set', (value: string) => {
             treeItem.text = value;
         });
 
@@ -1897,7 +2198,7 @@ class AssetPanel extends Panel {
 
         // add child folders
         if (this._foldersWaitingParent[id]) {
-            this._foldersWaitingParent[id].forEach((childId) => {
+            this._foldersWaitingParent[id].forEach((childId: number) => {
                 const childAsset = this._assets.get(childId);
                 if (childAsset) {
                     this._addFolder(childAsset);
@@ -1910,7 +2211,7 @@ class AssetPanel extends Panel {
         return treeItem;
     }
 
-    _queueAssetToWaitForParent(assetId, parentId) {
+    _queueAssetToWaitForParent(assetId: number, parentId: number | string) {
         if (!this._foldersWaitingParent[parentId]) {
             this._foldersWaitingParent[parentId] = new Set();
         }
@@ -1918,7 +2219,7 @@ class AssetPanel extends Panel {
         this._foldersWaitingParent[parentId].add(assetId);
     }
 
-    _insertTreeItemAlphabetically(parentTreeItem, treeItem) {
+    _insertTreeItemAlphabetically(parentTreeItem: TreeViewItem, treeItem: TreeViewItem) {
         // ensure the legacy scripts folder remains at the top
         const legacyFolder = this._foldersIndex[LEGACY_SCRIPTS_ID];
 
@@ -1958,7 +2259,7 @@ class AssetPanel extends Panel {
         }
     }
 
-    _removeFolder(asset) {
+    _removeFolder(asset: AssetObserver) {
         const id = asset.get('id');
 
         if (this._foldersIndex[id]) {
@@ -1971,7 +2272,13 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onFolderTreeReparent(reparentedItems) {
+    _onFolderTreeReparent(
+        reparentedItems: {
+            item: TreeViewItem & { asset: AssetObserver | null };
+            newParent: TreeViewItem & { asset: AssetObserver | null };
+            newChildIndex: number;
+        }[]
+    ) {
         const assets = reparentedItems.map((reparented) => {
             return reparented.item.asset;
         });
@@ -1979,7 +2286,7 @@ class AssetPanel extends Panel {
         editor.call('assets:fs:move', assets, reparentedItems[0].newParent.asset || null);
     }
 
-    _onFolderTreeSelect(item) {
+    _onFolderTreeSelect(item: TreeViewItem) {
         if (this._suspendSelectEvents) {
             return;
         }
@@ -1999,6 +2306,10 @@ class AssetPanel extends Panel {
                 } else {
                     item.selected = false;
                     this.currentFolder = item.asset;
+
+                    if (this._foldersView.pressedArrow) {
+                        editor.call('selector:set', 'asset', [item.asset]);
+                    }
                 }
             }
         } else {
@@ -2007,12 +2318,16 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onFolderTreeDeselect(item) {
+    _onFolderTreeDeselect(item: TreeViewItem) {
         if (this._suspendSelectEvents) {
             return;
         }
 
-        if (this._foldersView.selected.length === 1 && !this._foldersView.pressedCtrl && !this._foldersView.pressedShift) {
+        if (
+            this._foldersView.selected.length === 1 &&
+            !this._foldersView.pressedCtrl &&
+            !this._foldersView.pressedShift
+        ) {
             // if we deselected all folders but one then this probably means we
             // just clicked on an already selected folder so clear the current selection completely
             // and switch to that folder as this feels more like what would be expected by the user.
@@ -2025,14 +2340,15 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onFolderTreeDragStart(items) {
+    _onFolderTreeDragStart(items: TreeViewItem[]) {
         this._onAssetDragStart(null, items[0].asset);
     }
 
     // Perform AND operation between tags
-    _tagsAND(tagGroup, assetTags) {
+    _tagsAND(tagGroup: string[], assetTags: string[]) {
         for (let i = 0; i < tagGroup.length; i++) {
-            if (assetTags.indexOf(tagGroup[i]) === -1) {
+            const tag = tagGroup[i];
+            if (assetTags.indexOf(tag) === -1) {
                 return false;
             }
         }
@@ -2041,13 +2357,14 @@ class AssetPanel extends Panel {
     }
 
     // Perform OR operation between tags or groups of subtags
-    _tagsOR(tagGroup, assetTags) {
+    _tagsOR(tagGroup: (string | string[])[], assetTags: string[]) {
         for (let i = 0; i < tagGroup.length; i++) {
-            if (Array.isArray(tagGroup[i])) {
-                if (this._tagsAND(tagGroup[i], assetTags)) {
+            const tag = tagGroup[i];
+            if (Array.isArray(tag)) {
+                if (this._tagsAND(tag, assetTags)) {
                     return true;
                 }
-            } else if (assetTags.indexOf(tagGroup[i]) !== -1) {
+            } else if (assetTags.indexOf(tag) !== -1) {
                 return true;
             }
         }
@@ -2056,7 +2373,7 @@ class AssetPanel extends Panel {
     }
 
     // Show or hide an element based on the current filters
-    _filterAssetElement(element) {
+    _filterAssetElement(element: TableRow | AssetGridViewItem) {
         if (!element.asset) {
             return false;
         }
@@ -2068,7 +2385,10 @@ class AssetPanel extends Panel {
         }
 
         if (this._dropdownType.value !== 'all' && !this.assetTypes) {
-            if (this._dropdownType.value !== (element.asset.get('source') ? `${element.asset.get('type')}Source` : element.asset.get('type'))) {
+            if (
+                this._dropdownType.value !==
+                (element.asset.get('source') ? `${element.asset.get('type')}Source` : element.asset.get('type'))
+            ) {
                 return false;
             }
         }
@@ -2088,34 +2408,33 @@ class AssetPanel extends Panel {
 
         if (searchQuery) {
             if (this._searchTags) {
-                // check for tags
+                // check for tags, then fall through to the folder scope like a name search
                 const tags = element.asset.getRaw('tags');
-                if (tags.length === 0) {
+                if (tags.length === 0 || !this._tagsOR(this._searchTags, tags)) {
                     return false;
                 }
-
-                return this._tagsOR(this._searchTags, tags);
-
-            }
-            if (searchQuery[0] === '*' && searchQuery.length > 1) {
-                // check for regular expression first if the query starts with '*'
-                try {
-                    if (new RegExp(searchQuery.slice(1), 'i').test(name)) {
-                        return true;
+            } else {
+                if (searchQuery[0] === '*' && searchQuery.length > 1) {
+                    // check for regular expression first if the query starts with '*'
+                    try {
+                        if (new RegExp(searchQuery.slice(1), 'i').test(name)) {
+                            return true;
+                        }
+                    } catch {
+                        // ignore invalid regex and continue with plain text search
                     }
-                } catch (ex) {} // swallow exception and continue
-            }
-
-            // check if name includes search query
-            if (!name.toLowerCase().includes(searchQuery.toLowerCase())) {
-
-                // if id matches then return true immediately
-                const id = parseInt(searchQuery, 10);
-                if (id && element.asset.get('id') === id)  {
-                    return true;
                 }
 
-                return false;
+                // check if name includes search query
+                if (!name.toLowerCase().includes(searchQuery.toLowerCase())) {
+                    // if id matches then return true immediately
+                    const id = parseInt(searchQuery, 10);
+                    if (id && element.asset.get('id') === id) {
+                        return true;
+                    }
+
+                    return false;
+                }
             }
         }
 
@@ -2141,7 +2460,7 @@ class AssetPanel extends Panel {
         return path[path.length - 1] === parseInt(this._currentFolder.get('id'), 10);
     }
 
-    _onWhoIsOnlineRemove(userId) {
+    _onWhoIsOnlineRemove(userId: string) {
         const userEntry = this._usersIndex[userId];
         if (!userEntry) {
             return;
@@ -2153,7 +2472,7 @@ class AssetPanel extends Panel {
         }
     }
 
-    _onAssetUsedChange(asset, used) {
+    _onAssetUsedChange(asset: AssetObserver, used: boolean) {
         this._applyFnToAssetElements(asset, (element) => {
             if (used) {
                 element.class.remove(CLASS_ASSET_NOT_REFERENCED);
@@ -2168,7 +2487,7 @@ class AssetPanel extends Panel {
         this._gridView.hidden = !this._detailsView.hidden;
     }
 
-    _filterView(view) {
+    _filterView(view: Table | GridView) {
         view.hidden = false;
         this._containerProgress.hidden = true;
 
@@ -2243,11 +2562,20 @@ class AssetPanel extends Panel {
             return;
         }
 
+        const prevFolderId = this.currentFolder.get('id');
+
         const path = this.currentFolder.get('path');
         let folder = null;
         if (path.length) {
             folder = this._assets.get(path[path.length - 1]);
         }
+
+        const view = this._viewMode === AssetPanel.VIEW_DETAILS ? this._detailsView : this._gridView;
+        view.once('filter:end', () => {
+            this._suspendSelectEvents = true;
+            this._focusAssetItem(prevFolderId);
+            this._suspendSelectEvents = false;
+        });
 
         this.currentFolder = folder;
     }
@@ -2255,18 +2583,18 @@ class AssetPanel extends Panel {
     /**
      * Selects the specified asset in the asset panel
      *
-     * @param {Observer} asset - The asset
+     * @param asset - The asset
      */
-    select(asset) {
+    select(asset: AssetObserver): void {
         this._setAssetSelected(asset, true);
     }
 
     /**
      * Deselects the specified asset in the asset panel
      *
-     * @param {Observer} asset - The asset
+     * @param asset - The asset
      */
-    deselect(asset) {
+    deselect(asset: AssetObserver): void {
         this._setAssetSelected(asset, false);
     }
 
@@ -2277,20 +2605,20 @@ class AssetPanel extends Panel {
 
         this._legacyScriptsIndex = {};
 
-        this._eventsEditor.forEach(e => e.unbind());
+        this._eventsEditor.forEach((e) => e.unbind());
         this._eventsEditor.length = 0;
 
         this.dropManager = null;
 
         this.assets = null;
 
-        this._tooltips.forEach(tooltip => tooltip.destroy());
+        this._tooltips.forEach((tooltip) => tooltip.destroy());
         this._tooltips.length = 0;
 
         super.destroy();
     }
 
-    set assets(value) {
+    set assets(value: ObserverList) {
         this._setHoveredAsset(undefined);
 
         this._prevSelectorType = null;
@@ -2299,7 +2627,7 @@ class AssetPanel extends Panel {
         this._selectorItems = [];
         this._selectedAssets = [];
 
-        this._assetListEvents.forEach(e => e.unbind());
+        this._assetListEvents.forEach((e) => e.unbind());
         this._assetListEvents.length = 0;
 
         this._detailsView.unlink();
@@ -2333,15 +2661,21 @@ class AssetPanel extends Panel {
 
         this._detailsView.link(assets);
 
-        this._assetListEvents.push(this._assets.on('add', (asset, _, index) => {
-            this._addAsset(asset, index, true);
-        }));
-        this._assetListEvents.push(this._assets.on('remove', (asset) => {
-            this._removeAsset(asset);
-        }));
-        this._assetListEvents.push(this._assets.on('move', (asset, index) => {
-            this._moveAsset(asset, index);
-        }));
+        this._assetListEvents.push(
+            this._assets.on('add', (asset, _, index) => {
+                this._addAsset(asset, index, true);
+            })
+        );
+        this._assetListEvents.push(
+            this._assets.on('remove', (asset) => {
+                this._removeAsset(asset);
+            })
+        );
+        this._assetListEvents.push(
+            this._assets.on('move', (asset: AssetObserver, index: number) => {
+                this._moveAsset(asset, index);
+            })
+        );
 
         this.filter();
     }
@@ -2350,7 +2684,7 @@ class AssetPanel extends Panel {
         return this._assets;
     }
 
-    set currentFolder(value) {
+    set currentFolder(value: 'scripts' | Observer) {
         // legacy
         if (value === 'scripts') {
             value = LEGACY_SCRIPTS_FOLDER_ASSET;
@@ -2384,7 +2718,6 @@ class AssetPanel extends Panel {
                 // focus folder in order to scroll it into view
                 this._foldersIndex[id].focus();
             }
-
         } else {
             this._btnBack.enabled = false;
             this._foldersViewRoot.class.add(CLASS_CURRENT_FOLDER);
@@ -2407,7 +2740,7 @@ class AssetPanel extends Panel {
         return this._currentFolder;
     }
 
-    set dropManager(value) {
+    set dropManager(value: DropManager | null) {
         if (this._dropManager === value) {
             return;
         }
@@ -2427,7 +2760,7 @@ class AssetPanel extends Panel {
             this._gridViewDropTarget = null;
         }
 
-        this._eventsDropManager.forEach(e => e.unbind());
+        this._eventsDropManager.forEach((e) => e.unbind());
         this._eventsDropManager.length = 0;
 
         this._dropManager = value;
@@ -2457,7 +2790,7 @@ class AssetPanel extends Panel {
         return this._gridView;
     }
 
-    set viewMode(value) {
+    set viewMode(value: string) {
         if (this._viewMode === value) {
             return;
         }
@@ -2503,12 +2836,12 @@ class AssetPanel extends Panel {
         return this._searchInput;
     }
 
-    set selectedAssets(value) {
+    set selectedAssets(value: AssetObserver[]) {
         if (!value) {
             value = [];
         }
 
-        this._btnDelete.enabled = this.writePermissions && value.length;
+        this._btnDelete.enabled = this.writePermissions && !!value.length;
 
         const selectedIndex = {};
 
@@ -2530,32 +2863,41 @@ class AssetPanel extends Panel {
         this._selectedAssets = value.slice();
 
         if (value.length) {
-            // disable focusing for table because of performance issues
-            // when there are many rows
-            this._detailsView.allowRowFocus = false;
-
             value.forEach((asset) => {
                 this._setAssetSelected(asset, true);
             });
 
-            // restore table focus and focus last selected row
-            this._detailsView.allowRowFocus = true;
             const lastRow = this._rowsIndex[value[value.length - 1].get('id')];
             if (lastRow && lastRow.selected) {
                 lastRow.focus();
             }
-
         }
+
+        // scroll to the last selected asset, now or once a pending folder switch shows it
+        this._revealAssetId = value.length ? value[value.length - 1].get('id') : null;
+        this._revealAsset();
     }
 
     get selectedAssets() {
         return this._selectedAssets.slice();
     }
 
+    _revealAsset() {
+        if (this._revealAssetId === null) {
+            return;
+        }
+        const index = this._viewMode === AssetPanel.VIEW_DETAILS ? this._rowsIndex : this._gridIndex;
+        const item = index[this._revealAssetId];
+        if (item && !item.hidden) {
+            item.dom.scrollIntoView({ block: 'nearest' });
+            this._revealAssetId = null;
+        }
+    }
+
     get visibleAssets() {
         const result = [];
 
-        const dict = (this._viewMode === AssetPanel.VIEW_DETAILS ? this._rowsIndex : this._gridIndex);
+        const dict = this._viewMode === AssetPanel.VIEW_DETAILS ? this._rowsIndex : this._gridIndex;
         for (const key in dict) {
             const item = dict[key];
             if (!item.hidden) {
@@ -2566,7 +2908,7 @@ class AssetPanel extends Panel {
         return result;
     }
 
-    set showSourceAssets(value) {
+    set showSourceAssets(value: boolean) {
         if (this._showSourceAssets === value) {
             return;
         }
@@ -2582,7 +2924,7 @@ class AssetPanel extends Panel {
         return this._showSourceAssets;
     }
 
-    set suspendSelectionEvents(value) {
+    set suspendSelectionEvents(value: boolean) {
         this._suspendSelectEvents = value;
     }
 
@@ -2590,7 +2932,7 @@ class AssetPanel extends Panel {
         return this._suspendSelectEvents;
     }
 
-    set suspendFiltering(value) {
+    set suspendFiltering(value: boolean) {
         this._suspendFiltering = value;
     }
 
@@ -2598,7 +2940,7 @@ class AssetPanel extends Panel {
         return this._suspendFiltering;
     }
 
-    set writePermissions(value) {
+    set writePermissions(value: boolean) {
         if (this._writePermissions === value) {
             return;
         }
@@ -2620,10 +2962,5 @@ class AssetPanel extends Panel {
         return this._writePermissions;
     }
 }
-
-AssetPanel.VIEW_LARGE_GRID = 'lgrid';
-AssetPanel.VIEW_SMALL_GRID = 'sgrid';
-AssetPanel.VIEW_DETAILS = 'details';
-AssetPanel.LEGACY_SCRIPTS_ID = LEGACY_SCRIPTS_ID;
 
 export { AssetPanel };

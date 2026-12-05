@@ -2,36 +2,54 @@
 
 #layout-toolbar {
     background-color: $bcg-darker;
-    z-index: 1000;
+    z-index: 400; // Below PCUI Menu overlay (401) so context menus close when clicking toolbar
 
     > .pcui-button {
         display: block;
         border: none;
         border-radius: 0;
         margin: 0;
-        width: 45px;
-        height: 45px;
+        width: 40px;
+        height: 40px;
         flex-shrink: 0;
 
-        &.hidden {
-            display: none;
+        &.toolbar-user-hidden {
+            display: none !important;
+        }
+
+        &.toolbar-dragging {
+            opacity: 0.4;
         }
 
         &.logo {
-            background-image: url('https://playcanvas.com/static-assets/images/editor_logo.png');
-            background-size: 92px 46px;
+            background-image: url('../static/img/editor_logo.svg');
+            background-size: 80px 40px;
             background-repeat: no-repeat;
-            background-position: -1px -1px;
+            background-position: 0 0;
 
             &:hover {
-                background-position: -47px -1px;
+                background-position: -40px 0;
+            }
+
+            &.toolbar-done {
+                color: $text-primary;
+                background-color: $bcg-darkest;
+                background-image: none;
+                font-size: 20px;
+                line-height: 38px;
+                text-align: center;
+
+                &:hover,
+                &:focus {
+                    background-color: $bcg-dark;
+                }
             }
         }
 
         &.icon,
         &.pc-icon {
             color: $text-dark;
-            line-height: 43px;
+            line-height: 38px;
             text-align: center;
             background-color: $bcg-primary;
 
@@ -53,17 +71,6 @@
                 &:focus {
                     color: $text-primary;
                     background-color: $bcg-dark;
-                }
-            }
-
-            &.disabled {
-                opacity: 1;
-                color: color.mix($text-dark, $bcg-primary, 30%);
-
-                &:hover,
-                &:focus {
-                    color: color.mix($text-dark, $bcg-primary, 30%);
-                    background-color: $bcg-primary;
                 }
             }
 
@@ -119,8 +126,81 @@
             order: 6;
         }
     }
+
+    &.toolbar-editing {
+        > .pcui-button[data-toolbar-id] {
+            display: block !important;
+            position: relative;
+            overflow: visible;
+            cursor: move;
+        }
+
+        .toolbar-visibility {
+            display: grid;
+        }
+    }
+
+    .toolbar-visibility {
+        position: absolute;
+        z-index: 1;
+        top: 0;
+        right: 0;
+        display: none;
+        align-items: center;
+        justify-content: center;
+        box-sizing: border-box;
+        width: 20px;
+        height: 20px;
+        border: none;
+        border-radius: 0;
+        color: $text-primary;
+        background: $bcg-darkest;
+        font-family: pc-icon;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+
+        &:hover,
+        &:focus {
+            background: $bcg-dark;
+        }
+
+        &.toolbar-visibility-hidden {
+            color: $text-secondary;
+
+            &::after {
+                @include strike-through(3px, calc(50% - 1px), $right: 3px);
+            }
+
+            &:hover,
+            &:focus {
+                color: $text-primary;
+            }
+        }
+    }
 }
 
 #layout-toolbar.hide-items > div {
     display: none;
+}
+
+@media (max-height: 760px) {
+    #layout-toolbar > .pcui-button {
+        &.github,
+        &.discord,
+        &.forum,
+        &.help-howdoi,
+        &.help-controls {
+            display: none;
+        }
+
+        &.editor-settings {
+            margin-top: auto;
+        }
+    }
+}
+
+// all projects heads the logo menu; a heavier rule sets it apart from the editing commands
+.pcui-menu-item.menu-item-projects {
+    border-bottom: 3px solid $bcg-darkest;
 }

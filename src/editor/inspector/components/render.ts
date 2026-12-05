@@ -1,140 +1,185 @@
+import type { ObserverList } from '@playcanvas/observer';
 import { Label } from '@playcanvas/pcui';
+import type { Element as PcuiElement } from '@playcanvas/pcui';
+import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from 'playcanvas';
 
-import { ComponentInspector } from './component.ts';
-import { CLASS_ERROR } from '../../../common/pcui/constants.ts';
-import { LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE } from '../../../core/constants.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import { CLASS_ERROR } from '@/common/pcui/constants';
+import type { EntityObserver } from '@/editor-api';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Type',
-    path: 'components.render.type',
-    reference: 'render:type',
-    type: 'select',
-    args: {
-        type: 'string',
-        options: [{
-            v: 'asset', t: 'Asset'
-        }, {
-            v: 'box', t: 'Box'
-        }, {
-            v: 'capsule', t: 'Capsule'
-        }, {
-            v: 'sphere', t: 'Sphere'
-        }, {
-            v: 'cylinder', t: 'Cylinder'
-        }, {
-            v: 'cone', t: 'Cone'
-        }, {
-            v: 'plane', t: 'Plane'
-        }]
+import { hasCustomAabb } from './aabb-utils';
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
+
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Type',
+        path: 'components.render.type',
+        reference: 'render:type',
+        type: 'select',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'asset',
+                    t: 'Asset'
+                },
+                {
+                    v: 'box',
+                    t: 'Box'
+                },
+                {
+                    v: 'capsule',
+                    t: 'Capsule'
+                },
+                {
+                    v: 'sphere',
+                    t: 'Sphere'
+                },
+                {
+                    v: 'cylinder',
+                    t: 'Cylinder'
+                },
+                {
+                    v: 'cone',
+                    t: 'Cone'
+                },
+                {
+                    v: 'plane',
+                    t: 'Plane'
+                }
+            ]
+        }
+    },
+    {
+        label: 'Asset',
+        path: 'components.render.asset',
+        reference: 'render:asset',
+        type: 'asset',
+        args: {
+            assetType: 'render'
+        }
+    },
+    {
+        label: 'Root Bone',
+        path: 'components.render.rootBone',
+        reference: 'render:rootBone',
+        type: 'entity'
+    },
+    {
+        label: 'Cast Shadows',
+        path: 'components.render.castShadows',
+        reference: 'render:castShadows',
+        type: 'boolean'
+    },
+    {
+        label: 'Shadow Cascades',
+        path: 'components.render.shadowCascadeMask',
+        reference: 'render:shadowCascadeMask',
+        type: 'shadow-cascade-mask'
+    },
+    {
+        label: 'Cast Lightmap Shadows',
+        path: 'components.render.castShadowsLightmap',
+        reference: 'render:castShadowsLightmap',
+        type: 'boolean'
+    },
+    {
+        label: 'Receive Shadows',
+        path: 'components.render.receiveShadows',
+        reference: 'render:receiveShadows',
+        type: 'boolean'
+    },
+    {
+        label: 'Static',
+        path: 'components.render.isStatic',
+        reference: 'render:isStatic',
+        type: 'boolean'
+    },
+    {
+        label: 'Lightmapped',
+        path: 'components.render.lightmapped',
+        reference: 'render:lightmapped',
+        type: 'boolean'
+    },
+    {
+        label: 'Lightmap Size',
+        alias: 'components.render.lightmapSize',
+        type: 'label'
+    },
+    {
+        label: 'Lightmap Size Multiplier',
+        path: 'components.render.lightmapSizeMultiplier',
+        type: 'number',
+        args: {
+            min: 0
+        }
+    },
+    {
+        label: 'Custom AABB',
+        alias: 'components.render.customAabb',
+        reference: 'render:customAabb',
+        type: 'boolean',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'AABB Center',
+        path: 'components.render.aabbCenter',
+        reference: 'render:aabbCenter',
+        type: 'vec3'
+    },
+    {
+        label: 'AABB Half Extents',
+        path: 'components.render.aabbHalfExtents',
+        reference: 'render:aabbHalfExtents',
+        type: 'vec3',
+        args: {
+            min: 0
+        }
+    },
+    {
+        label: 'Batch Group',
+        path: 'components.render.batchGroupId',
+        reference: 'render:batchGroupId',
+        type: 'batchgroup'
+    },
+    {
+        label: 'Layers',
+        path: 'components.render.layers',
+        reference: 'render:layers',
+        type: 'layers',
+        args: {
+            excludeLayers: [LAYERID_DEPTH, LAYERID_SKYBOX, LAYERID_IMMEDIATE]
+        }
+    },
+    {
+        label: 'Materials',
+        path: 'components.render.materialAssets',
+        reference: 'render:materialAssets',
+        type: 'array:asset',
+        args: {
+            assetType: 'material',
+            fixedSize: true
+        }
     }
-}, {
-    label: 'Asset',
-    path: 'components.render.asset',
-    reference: 'render:asset',
-    type: 'asset',
-    args: {
-        assetType: 'render'
-    }
-}, {
-    label: 'Root Bone',
-    path: 'components.render.rootBone',
-    reference: 'render:rootBone',
-    type: 'entity'
-}, {
-    label: 'Cast Shadows',
-    path: 'components.render.castShadows',
-    reference: 'render:castShadows',
-    type: 'boolean'
-}, {
-    label: 'Cast Lightmap Shadows',
-    path: 'components.render.castShadowsLightmap',
-    reference: 'render:castShadowsLightmap',
-    type: 'boolean'
-}, {
-    label: 'Receive Shadows',
-    path: 'components.render.receiveShadows',
-    reference: 'render:receiveShadows',
-    type: 'boolean'
-}, {
-    label: 'Static',
-    path: 'components.render.isStatic',
-    reference: 'render:isStatic',
-    type: 'boolean'
-}, {
-    label: 'Lightmapped',
-    path: 'components.render.lightmapped',
-    reference: 'render:lightmapped',
-    type: 'boolean'
-}, {
-    label: 'Lightmap Size',
-    alias: 'components.render.lightmapSize',
-    type: 'label'
-}, {
-    label: 'Lightmap Size Multiplier',
-    path: 'components.render.lightmapSizeMultiplier',
-    type: 'number',
-    args: {
-        min: 0
-    }
-}, {
-    label: 'Custom AABB',
-    alias: 'components.render.customAabb',
-    reference: 'render:customAabb',
-    type: 'boolean',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'AABB Center',
-    path: 'components.render.aabbCenter',
-    reference: 'render:aabbCenter',
-    type: 'vec3'
-}, {
-    label: 'AABB Half Extents',
-    path: 'components.render.aabbHalfExtents',
-    reference: 'render:aabbHalfExtents',
-    type: 'vec3',
-    args: {
-        min: 0
-    }
-}, {
-    label: 'Batch Group',
-    path: 'components.render.batchGroupId',
-    reference: 'render:batchGroupId',
-    type: 'batchgroup'
-}, {
-    label: 'Layers',
-    path: 'components.render.layers',
-    reference: 'render:layers',
-    type: 'layers',
-    args: {
-        excludeLayers: [
-            LAYERID_DEPTH,
-            LAYERID_SKYBOX,
-            LAYERID_IMMEDIATE
-        ]
-    }
-}, {
-    label: 'Materials',
-    path: 'components.render.materialAssets',
-    reference: 'render:materialAssets',
-    type: 'array:asset',
-    args: {
-        assetType: 'material',
-        fixedSize: true
-    }
-}];
+];
 
 class RenderComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _assets: ObserverList;
+
+    _labelUv1Missing: Label;
+
+    _suppressToggleFields = false;
+
+    _suppressAssetChange = false;
+
+    _suppressCustomAabb = false;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'render';
 
@@ -159,11 +204,7 @@ class RenderComponentInspector extends ComponentInspector {
         this._labelUv1Missing.style.marginLeft = 'auto';
         this._field('lightmapped').parent.append(this._labelUv1Missing);
 
-        this._suppressToggleFields = false;
-        this._suppressAssetChange = false;
-        this._suppressCustomAabb = false;
-
-        ['type', 'asset', 'lightmapped', 'lightmapSizeMultiplier', 'customAabb'].forEach((field) => {
+        ['type', 'asset', 'castShadows', 'lightmapped', 'lightmapSizeMultiplier', 'customAabb'].forEach((field) => {
             this._field(field).on('change', this._toggleFields.bind(this));
         });
 
@@ -175,17 +216,15 @@ class RenderComponentInspector extends ComponentInspector {
         this._changeMaterialsOnChange(this._field('type'));
     }
 
-    _field(name) {
-        return this._attributesInspector.getField(`components.render.${name}`);
-    }
-
-    _onMaterialsChange(value) {
+    _onMaterialsChange(value: unknown) {
         this._field('materialAssets').forEachArrayElement((assetInput, index) => {
             assetInput.label.text = `Material #${index}`;
+            // lets a viewport pick of mesh instance #index find its slot
+            assetInput.dom.dataset.meshInstance = `${index}`;
         });
     }
 
-    _getNewMaterials(numInstances, previousMaterials) {
+    _getNewMaterials(numInstances: number, previousMaterials: (number | null)[]) {
         const result = new Array(numInstances).fill(null);
         for (let i = 0; i < previousMaterials.length && i < result.length; i++) {
             result[i] = previousMaterials[i];
@@ -196,15 +235,17 @@ class RenderComponentInspector extends ComponentInspector {
 
     // when the render type or the render asset change,
     // also change the materialAssets to the correct length
-    _changeMaterialsOnChange(field) {
+    _changeMaterialsOnChange(field: PcuiElement) {
         const binding = field.binding;
         if (!binding) {
             return;
         }
 
         binding.on('history:init', (context) => {
-            context.prevMaterials = context.observers.map(observer => observer.get('components.render.materialAssets'));
-            context.prevAssets = context.observers.map(observer => observer.get('components.render.asset'));
+            context.prevMaterials = context.observers.map((observer) =>
+                observer.get('components.render.materialAssets')
+            );
+            context.prevAssets = context.observers.map((observer) => observer.get('components.render.asset'));
         });
 
         binding.on('history:redo', (context) => {
@@ -232,7 +273,6 @@ class RenderComponentInspector extends ComponentInspector {
                 observer.set('components.render.materialAssets', newMaterials);
 
                 observer.history.enabled = history;
-
             });
         });
 
@@ -251,14 +291,13 @@ class RenderComponentInspector extends ComponentInspector {
                 if (type === 'asset') {
                     observer.set('components.render.asset', context.prevAssets[index]);
                     const asset = this._assets.get(observer.get('components.render.asset'));
-                    numInstances = asset && asset.get('meta.meshes') || asset.get('meta.meshInstances') || 0;
+                    numInstances = asset ? asset.get('meta.meshes') || asset.get('meta.meshInstances') || 0 : 0;
                 }
 
                 const newMaterials = this._getNewMaterials(numInstances, context.prevMaterials[index]);
                 observer.set('components.render.materialAssets', newMaterials);
 
                 observer.history.enabled = history;
-
             });
         });
     }
@@ -273,11 +312,13 @@ class RenderComponentInspector extends ComponentInspector {
             let max = -Infinity;
             this._entities.forEach((e) => {
                 const lightmapped = this._field('lightmapped').value;
-                if (!lightmapped ||
-                    !e.entity || !e.entity.render ||
-                    !e.entity.render.asset && e.entity.render.type === 'asset' ||
-                    e.entity.render.asset && !app.assets.get(e.entity.render.asset)) {
-
+                if (
+                    !lightmapped ||
+                    !e.entity ||
+                    !e.entity.render ||
+                    (!e.entity.render.asset && e.entity.render.type === 'asset') ||
+                    (e.entity.render.asset && !app.assets.get(e.entity.render.asset))
+                ) {
                     return;
                 }
 
@@ -292,7 +333,7 @@ class RenderComponentInspector extends ComponentInspector {
             });
 
             if (min) {
-                value = (min !== max ? `${min} - ${max}` : min);
+                value = min !== max ? `${min} - ${max}` : min;
             }
         }
 
@@ -304,9 +345,11 @@ class RenderComponentInspector extends ComponentInspector {
 
         for (let i = 0; this._entities && i < this._entities.length && !missing; i++) {
             const e = this._entities[i];
-            if (!e.has('components.render') ||
+            if (
+                !e.has('components.render') ||
                 e.get('components.render.type') !== 'asset' ||
-                !e.get('components.render.asset')) {
+                !e.get('components.render.asset')
+            ) {
                 continue;
             }
 
@@ -339,25 +382,27 @@ class RenderComponentInspector extends ComponentInspector {
         this._field('lightmapSizeMultiplier').parent.hidden = fieldLightmapSize.parent.hidden;
 
         this._field('asset').hidden = this._field('type').value !== 'asset';
+        this._field('shadowCascadeMask').parent.hidden = !this._field('castShadows').value;
 
-        let renderAsset = this._field('asset').value;
-        let showRootBone = false;
-        if (renderAsset) {
-            renderAsset = this._assets.get(renderAsset);
-            if (renderAsset && renderAsset.get('meta.skinned')) {
-                showRootBone = true;
-            }
-        }
-
+        // Show Root Bone only if all selected entities have a skinned render asset
+        const showRootBone =
+            (this._entities?.length > 0 &&
+                this._entities.every((e) => {
+                    if (e.get('components.render.type') !== 'asset') {
+                        return false;
+                    }
+                    const assetId = e.get('components.render.asset');
+                    return assetId && this._assets.get(assetId)?.get('meta.skinned');
+                })) ??
+            false;
         this._field('rootBone').parent.hidden = !showRootBone;
 
         const customAabb = this._field('customAabb').value;
         this._field('aabbCenter').parent.hidden = !customAabb;
         this._field('aabbHalfExtents').parent.hidden = !customAabb;
-
     }
 
-    _onCustomAabbChange(value) {
+    _onCustomAabbChange(value: boolean) {
         if (!this._entities) {
             return;
         }
@@ -378,20 +423,20 @@ class RenderComponentInspector extends ComponentInspector {
                 const history = e.history.enabled;
                 e.history.enabled = false;
                 if (value) {
-                    if (!e.has('components.render.aabbCenter')) {
+                    if (!hasCustomAabb(e, 'render')) {
                         prev[e.get('resource_id')] = {};
                         e.set('components.render.aabbCenter', [0, 0, 0]);
                         e.set('components.render.aabbHalfExtents', [0.5, 0.5, 0.5]);
                     }
                 } else {
-                    if (e.has('components.render.aabbCenter')) {
+                    if (hasCustomAabb(e, 'render')) {
                         prev[e.get('resource_id')] = {
                             center: e.get('components.render.aabbCenter'),
                             halfExtents: e.get('components.render.aabbHalfExtents')
                         };
 
-                        e.unset('components.render.aabbCenter');
-                        e.unset('components.render.aabbHalfExtents');
+                        e.set('components.render.aabbCenter', null);
+                        e.set('components.render.aabbHalfExtents', null);
                     }
                 }
                 e.history.enabled = history;
@@ -415,13 +460,13 @@ class RenderComponentInspector extends ComponentInspector {
                 if (previous.center) {
                     e.set('components.render.aabbCenter', previous.center);
                 } else {
-                    e.unset('components.render.aabbCenter');
+                    e.set('components.render.aabbCenter', null);
                 }
 
                 if (previous.halfExtents) {
                     e.set('components.render.aabbHalfExtents', previous.halfExtents);
                 } else {
-                    e.unset('components.render.aabbHalfExtents');
+                    e.set('components.render.aabbHalfExtents', null);
                 }
                 e.history.enabled = history;
             });
@@ -438,7 +483,6 @@ class RenderComponentInspector extends ComponentInspector {
         }
     }
 
-
     _refreshCustomAabb() {
         if (!this._entities) {
             return;
@@ -447,7 +491,7 @@ class RenderComponentInspector extends ComponentInspector {
         this._suppressCustomAabb = true;
         this._suppressToggleFields = true;
 
-        const customAabbs = this._entities.map(e => e.has('components.render.aabbCenter'));
+        const customAabbs = this._entities.map((e) => hasCustomAabb(e, 'render'));
         this._field('customAabb').values = customAabbs;
 
         this._suppressCustomAabb = false;
@@ -456,17 +500,20 @@ class RenderComponentInspector extends ComponentInspector {
         this._toggleFields();
     }
 
-    link(entities) {
-        super.link(entities);
-
+    link(entities: EntityObserver[]) {
         this._suppressToggleFields = true;
         this._suppressAssetChange = true;
         this._suppressCustomAabb = true;
 
-        const customAabbs = this._entities.map(e => e.has('components.render.aabbCenter'));
-        this._field('customAabb').values = customAabbs;
+        super.link(entities);
 
-        this._attributesInspector.link(entities);
+        // a slot highlighted by a viewport pick belongs to the previous selection
+        this._field('materialAssets').forEachArrayElement((assetInput) => {
+            assetInput.class.remove('active');
+        });
+
+        const customAabbs = this._entities.map((e) => hasCustomAabb(e, 'render'));
+        this._field('customAabb').values = customAabbs;
 
         entities.forEach((e) => {
             this._entityEvents.push(e.on('components.render.aabbCenter:set', this._refreshCustomAabb.bind(this)));
@@ -506,12 +553,6 @@ class RenderComponentInspector extends ComponentInspector {
         });
 
         this._toggleFields();
-
-    }
-
-    unlink() {
-        super.unlink();
-        this._attributesInspector.unlink();
     }
 }
 

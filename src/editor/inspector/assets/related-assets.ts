@@ -1,14 +1,27 @@
+import type { EventHandle, Observer } from '@playcanvas/observer';
 import { Panel, Container, Label } from '@playcanvas/pcui';
 
 const CLASS_ROOT = 'pcui-related-assets';
 const CLASS_RELATED_ASSET = `${CLASS_ROOT}-related-asset`;
 
-const DOM = title => [{
-    relatedAssetsPanel: new Panel({ flex: true, headerText: title })
-}];
+const DOM = (title) => [
+    {
+        relatedAssetsPanel: new Panel({ flex: true, headerText: title })
+    }
+];
 
 class RelatedAssetsInspector extends Container {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _relatedAssets: Label[] | null;
+
+    _assetEvents: EventHandle[];
+
+    _relatedFn: (asset: Observer, sourceAssetId: number) => boolean;
+
+    _relatedAssetsPanel: Panel;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
 
         super(args);
@@ -23,13 +36,13 @@ class RelatedAssetsInspector extends Container {
         this.buildDom(DOM(args.headerText || 'RELATED ASSETS'));
     }
 
-    _isAssetRelated(asset, sourceAssetId) {
+    _isAssetRelated(asset: Observer, sourceAssetId: number) {
         return parseInt(asset.get('source_asset_id'), 10) === sourceAssetId;
     }
 
-    _loadRelatedAssets(sourceAsset) {
+    _loadRelatedAssets(sourceAsset: Observer) {
         const sourceId = parseInt(sourceAsset.get('id'), 10);
-        const relatedAssets = this._args.assets.data.filter(asset => this._relatedFn(asset, sourceId));
+        const relatedAssets = (this._args.assets as any).data.filter((asset) => this._relatedFn(asset, sourceId));
         this._relatedAssets = [];
         relatedAssets.forEach((asset) => {
             const relatedAssetLabel = new Label({
@@ -48,7 +61,7 @@ class RelatedAssetsInspector extends Container {
         });
     }
 
-    _onClickRelatedAsset(assetId) {
+    _onClickRelatedAsset(assetId: number) {
         const asset = editor.call('assets:get', assetId);
         if (!asset) {
             return;
@@ -56,7 +69,7 @@ class RelatedAssetsInspector extends Container {
         editor.call('selector:set', 'asset', [asset]);
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._loadRelatedAssets(assets[0]);
     }
@@ -66,7 +79,7 @@ class RelatedAssetsInspector extends Container {
             return;
         }
         this._removeRelatedAssets();
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents = [];
     }
 }

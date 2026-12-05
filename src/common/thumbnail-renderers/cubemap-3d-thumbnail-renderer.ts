@@ -1,5 +1,7 @@
-import { ThumbnailRenderer } from './thumbnail-renderer.ts';
-import { LAYERID_SKYBOX } from '../../core/constants.ts';
+import type { EventHandle, Observer } from '@playcanvas/observer';
+import { Application, Entity, LAYERID_SKYBOX, Layer, LayerComposition, Scene } from 'playcanvas';
+
+import { ThumbnailRenderer } from './thumbnail-renderer';
 
 const scene = {
     scene: null,
@@ -12,20 +14,20 @@ const scene = {
 
 let sceneInitialized = false;
 
-function initializeScene(graphicsDevice) {
-    scene.layer = new pc.Layer({
+function initializeScene(graphicsDevice: any) {
+    scene.layer = new Layer({
         id: LAYERID_SKYBOX,
         enabled: true,
         opaqueSortMode: 0
     });
 
-    scene.layerComposition = new pc.LayerComposition('cubemap-thumbnail-renderer');
+    scene.layerComposition = new LayerComposition('cubemap-thumbnail-renderer');
     scene.layerComposition.push(scene.layer);
 
-    scene.scene = new pc.Scene(graphicsDevice);
+    scene.scene = new Scene(graphicsDevice);
     scene.scene.layers = scene.layerComposition;
 
-    scene.cameraEntity = new pc.Entity();
+    scene.cameraEntity = new Entity();
     scene.cameraEntity.setLocalPosition(0, 0, 0);
     scene.cameraEntity.addComponent('camera', {
         nearClip: 1,
@@ -36,12 +38,12 @@ function initializeScene(graphicsDevice) {
         layers: []
     });
 
-    scene.lightEntity = new pc.Entity();
+    scene.lightEntity = new Entity();
     scene.lightEntity.addComponent('light', {
         type: 'directional'
     });
 
-    scene.previewRoot = new pc.Entity();
+    scene.previewRoot = new Entity();
     scene.previewRoot.enabled = true;
     scene.previewRoot.addChild(scene.cameraEntity);
     scene.previewRoot.addChild(scene.lightEntity);
@@ -52,7 +54,29 @@ function initializeScene(graphicsDevice) {
 }
 
 class Cubemap3dThumbnailRenderer extends ThumbnailRenderer {
-    constructor(asset, canvas, sceneSettings) {
+    _asset: Observer | null;
+
+    _canvas: HTMLCanvasElement | null;
+
+    _queueRenderHandler: () => void;
+
+    _rotationX: number;
+
+    _rotationY: number;
+
+    _mipLevel: number;
+
+    _watch: unknown;
+
+    _sceneSettings: Observer | null;
+
+    _evtSceneSettings: EventHandle | null;
+
+    _queuedRender: boolean;
+
+    _frameRequest: number | null;
+
+    constructor(asset: Observer, canvas: HTMLCanvasElement, sceneSettings?: Observer) {
         super();
 
         this._asset = asset;
@@ -91,14 +115,18 @@ class Cubemap3dThumbnailRenderer extends ThumbnailRenderer {
         });
     }
 
-    render(rotationX = 0, rotationY = 0, mipLevel = 0) {
+    render(rotationX?: number, rotationY?: number, mipLevel?: number) {
+        rotationX = rotationX === undefined ? 0 : rotationX;
+        rotationY = rotationY === undefined ? 0 : rotationY;
+        mipLevel = mipLevel === undefined ? 0 : mipLevel;
+
         this._queuedRender = false;
 
         if (!this._asset) {
             return;
         }
 
-        const app = pc.Application.getApplication();
+        const app = Application.getApplication();
         const device = app.graphicsDevice;
 
         if (!sceneInitialized) {
@@ -140,17 +168,21 @@ class Cubemap3dThumbnailRenderer extends ThumbnailRenderer {
                     scene.scene.skyboxMip = 0;
                 }
             }
-
         } else {
             scene.scene.setSkybox(null);
         }
 
         const settings = this._sceneSettings.json();
-        scene.scene.ambientLight.set(settings.render.global_ambient[0], settings.render.global_ambient[1], settings.render.global_ambient[2]);
+        scene.scene.ambientLight.set(
+            settings.render.global_ambient[0],
+            settings.render.global_ambient[1],
+            settings.render.global_ambient[2]
+        );
         scene.cameraEntity.gammaCorrection = settings.render.gamma_correction;
         scene.cameraEntity.toneMapping = settings.render.tonemapping;
         scene.scene.exposure = settings.render.exposure;
-        scene.scene.skyboxIntensity = settings.render.skyboxIntensity === undefined ? 1 : settings.render.skyboxIntensity;
+        scene.scene.skyboxIntensity =
+            settings.render.skyboxIntensity === undefined ? 1 : settings.render.skyboxIntensity;
 
         scene.scene._updateSkyMesh();
 
@@ -174,7 +206,11 @@ class Cubemap3dThumbnailRenderer extends ThumbnailRenderer {
 
         // render to canvas
         const ctx = this._canvas.getContext('2d');
-        ctx.putImageData(new ImageData(rt.pixelsClamped, width, height), (this._canvas.width - width) / 2, (this._canvas.height - height) / 2);
+        ctx.putImageData(
+            new ImageData(rt.pixelsClamped, width, height),
+            (this._canvas.width - width) / 2,
+            (this._canvas.height - height) / 2
+        );
 
         scene.layer.removeLight(scene.lightEntity.light);
         scene.layer.removeCamera(scene.cameraEntity.camera);

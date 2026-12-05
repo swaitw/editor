@@ -1,54 +1,63 @@
+import type { ObserverList } from '@playcanvas/observer';
 import { Button } from '@playcanvas/pcui';
+import type { Element as PcuiElement } from '@playcanvas/pcui';
 
-import { ComponentInspector } from './component.ts';
-import { AttributesInspector } from '../attributes-inspector.ts';
+import type { EntityObserver } from '@/editor-api';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Assets',
-    path: 'components.animation.assets',
-    reference: 'animation:assets',
-    type: 'assets',
-    args: {
-        assetType: 'animation'
+import { ComponentInspector } from './component';
+import type { ComponentInspectorArgs } from './component';
+
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Assets',
+        path: 'components.animation.assets',
+        reference: 'animation:assets',
+        type: 'assets',
+        args: {
+            assetType: 'animation'
+        }
+    },
+    {
+        label: 'Speed',
+        path: 'components.animation.speed',
+        reference: 'animation:speed',
+        type: 'slider',
+        args: {
+            precision: 3,
+            step: 0.1,
+            sliderMin: -2,
+            sliderMax: 2
+        }
+    },
+    {
+        label: 'Activate',
+        path: 'components.animation.activate',
+        reference: 'animation:activate',
+        type: 'boolean'
+    },
+    {
+        label: 'Loop',
+        path: 'components.animation.loop',
+        reference: 'animation:loop',
+        type: 'boolean'
     }
-}, {
-    label: 'Speed',
-    path: 'components.animation.speed',
-    reference: 'animation:speed',
-    type: 'slider',
-    args: {
-        precision: 3,
-        step: 0.1,
-        sliderMin: -2,
-        sliderMax: 2
-    }
-}, {
-    label: 'Activate',
-    path: 'components.animation.activate',
-    reference: 'animation:activate',
-    type: 'boolean'
-}, {
-    label: 'Loop',
-    path: 'components.animation.loop',
-    reference: 'animation:loop',
-    type: 'boolean'
-}];
+];
 
 const CLASS_BUTTON_PLAY = 'animation-component-inspector-play';
 
 class AnimationComponentInspector extends ComponentInspector {
-    constructor(args) {
+    _assets: ObserverList;
+
+    constructor(args: ComponentInspectorArgs) {
         args = Object.assign({}, args);
         args.component = 'animation';
 
         super(args);
+
+        this.headerText += ' (LEGACY)';
 
         this._assets = args.assets;
 
@@ -61,14 +70,17 @@ class AnimationComponentInspector extends ComponentInspector {
         this.append(this._attributesInspector);
     }
 
-    _refreshPlayButtons(entities, assetList) {
+    _refreshPlayButtons(
+        entities: EntityObserver[],
+        assetList: { listItems: { assetId: string; element: PcuiElement }[] }
+    ) {
         const listItems = assetList.listItems;
         listItems.forEach((item) => {
             this._addPlayButtonForAnimation(entities, item.assetId, item.element);
         });
     }
 
-    _addPlayButtonForAnimation(entities, assetId, listItem) {
+    _addPlayButtonForAnimation(entities: EntityObserver[], assetId: string, listItem: PcuiElement) {
         // destroy existing button
         const existing = listItem.dom.querySelector(`.${CLASS_BUTTON_PLAY}`);
         if (existing) {
@@ -99,50 +111,52 @@ class AnimationComponentInspector extends ComponentInspector {
         listItem.appendAfter(btn, label);
     }
 
-    _playAnimation(entities, assetId) {
+    _playAnimation(entities: EntityObserver[], assetId: string | number) {
         assetId = parseInt(assetId, 10);
 
         for (let i = 0; i < entities.length; i++) {
-            if (!entities[i].entity || !entities[i].entity.animation) {
+            const entity = entities[i];
+            if (!entity.entity || !entity.entity.animation) {
                 continue;
             }
 
-            if (entities[i].entity.animation.assets.indexOf(assetId) === -1) {
-                entities[i].entity.animation._stopCurrentAnimation();
+            if (entity.entity.animation.assets.indexOf(assetId) === -1) {
+                entity.entity.animation._stopCurrentAnimation();
                 continue;
             }
 
-            const name = entities[i].entity.animation.animationsIndex[assetId];
+            const name = entity.entity.animation.animationsIndex[assetId];
             if (!name) {
                 continue;
             }
 
-            entities[i].entity.animation.play(name);
+            entity.entity.animation.play(name);
         }
     }
 
-    _stopAnimation(entities) {
+    _stopAnimation(entities: EntityObserver[]) {
         for (let i = 0; i < entities.length; i++) {
-            if (!entities[i].entity || !entities[i].entity.animation) {
+            const entity = entities[i];
+            if (!entity.entity || !entity.entity.animation) {
                 continue;
             }
 
-            entities[i].entity.animation._stopCurrentAnimation();
+            entity.entity.animation._stopCurrentAnimation();
         }
     }
 
-    link(entities) {
+    link(entities: EntityObserver[]) {
         super.link(entities);
-
-        this._attributesInspector.link(entities);
 
         const assetList = this._attributesInspector.getField('components.animation.assets');
         this._refreshPlayButtons(entities, assetList);
 
         // refresh play buttons when animations are added
-        assetList.on('change', () => {
-            this._refreshPlayButtons(entities, assetList);
-        });
+        this._entityEvents.push(
+            assetList.on('change', () => {
+                this._refreshPlayButtons(entities, assetList);
+            })
+        );
 
         this._stopAnimation(entities);
     }
@@ -153,7 +167,6 @@ class AnimationComponentInspector extends ComponentInspector {
         }
 
         super.unlink();
-        this._attributesInspector.unlink();
     }
 }
 

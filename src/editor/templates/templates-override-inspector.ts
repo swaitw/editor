@@ -1,9 +1,7 @@
-import { tooltipOverrideItem } from '../../common/tooltips.ts';
+import type { Observer, ObserverList, EventHandle } from '@playcanvas/observer';
+import type { Element, Container } from '@playcanvas/pcui';
 
-/**
- * @import { Observer, ObserverList, EventHandle } from '@playcanvas/observer'
- * @import { Element, Container } from '@playcanvas/pcui';
- */
+import { tooltipOverrideItem } from '@/common/tooltips';
 
 const CLASS_OVERRIDE = 'template-inspector-override';
 
@@ -11,39 +9,25 @@ const CLASS_OVERRIDE = 'template-inspector-override';
  * Handles highlighting template overrides on various elements and showing relevant tooltips.
  */
 class TemplateOverrideInspector {
-    /**
-     * @type {Record<string, { element: Element, tooltipItem: Container }>}
-     */
-    _overrides = {};
+    private _entities: ObserverList;
 
-    /**
-     * @type {Record<string, { element: Element, tooltipGroup: Container }>}
-     */
-    _registeredElements = {};
+    private _overrides: Record<string, { element: Element; tooltipItem: Container }> = {};
 
-    /**
-     * @type {EventHandle[]}
-     */
-    _entityEvents = [];
+    private _registeredElements: Record<string, { element: Element; tooltipGroup: Container }> = {};
 
-    /**
-     * @type {EventHandle | null}
-     */
-    _evtPartOfTemplate = null;
+    private _entityEvents: EventHandle[] = [];
 
-    /**
-     * Creates new instance of the class.
-     *
-     * @param {object} args - The arguments.
-     * @param {ObserverList} args.entities - The entities observer list.
-     */
-    constructor(args) {
+    private _evtPartOfTemplate: EventHandle | null = null;
+
+    private _entity: Observer | null = null;
+
+    constructor(args: { entities: ObserverList }) {
         this._entities = args.entities;
 
         this._evtMessenger = editor.on('messenger:template.apply', this._onTemplateApply.bind(this));
     }
 
-    _onTemplateApply(data) {
+    _onTemplateApply(data: { entity_id: string }): void {
         // if current entity is part of this template
         // then refresh overrides
         if (!this._entity) {
@@ -62,14 +46,14 @@ class TemplateOverrideInspector {
         this._deferRefreshOverrides();
     }
 
-    _getOverrideKey(override) {
+    _getOverrideKey(override: Record<string, unknown>): string {
         return `${override.override_type}${override.resource_id}${override.path}`;
     }
 
     /**
-     * @param {Observer} entity - The entity to bind events to.
+     * @param entity - The entity to bind events to.
      */
-    _bindEntityEvents(entity) {
+    _bindEntityEvents(entity: Observer) {
         this._entityEvents.push(entity.on('*:set', this._deferRefreshOverrides.bind(this)));
         this._entityEvents.push(entity.on('*:unset', this._deferRefreshOverrides.bind(this)));
         this._entityEvents.push(entity.on('*:insert', this._deferRefreshOverrides.bind(this)));
@@ -78,11 +62,11 @@ class TemplateOverrideInspector {
     }
 
     _unbindEntityEvents() {
-        this._entityEvents.forEach(evt => evt.unbind());
+        this._entityEvents.forEach((evt) => evt.unbind());
         this._entityEvents.length = 0;
     }
 
-    _addOverride(override, templateRoot) {
+    _addOverride(override: Record<string, unknown>, templateRoot: Observer): void {
         const registered = this._registeredElements[override.path];
         if (!registered) {
             return;
@@ -168,33 +152,51 @@ class TemplateOverrideInspector {
      * has a template override the provided element will have a CSS class applied to it and a
      * tooltip will be created for that override.
      *
-     * @param {string} path - The observer path for the override.
-     * @param {Element} element - The element that we will highlight when an override appears.
-     * @param {Container} [tooltipGroup] - An optional tooltip group to use for the override
+     * @param path - The observer path for the override.
+     * @param element - The element that we will highlight when an override appears.
+     * @param tooltipGroup - An optional tooltip group to use for the override
      * tooltip. If one is not provided then the tooltip will be attached to the element itself.
      */
-    registerElementForPath(path, element, tooltipGroup) {
+    registerElementForPath(path: string, element: Element, tooltipGroup?: Container) {
         this._registeredElements[path] = {
             element,
             tooltipGroup
         };
+
+        // If we have an entity, check if there's already an override for this path
+        // and apply the CSS class immediately to avoid a visual blip when elements
+        // are recreated (e.g., during script parsing). Schedule a full refresh to
+        // properly set up tooltips.
+        if (this._entity) {
+            for (const key in this._overrides) {
+                if (key.endsWith(path)) {
+                    element.class.add(CLASS_OVERRIDE);
+                    break;
+                }
+            }
+            this._deferRefreshOverrides();
+        }
     }
 
     /**
      * Unregister the specified override path.
      *
-     * @param {string} path - The override path.
+     * @param path - The override path.
+     * @param element - Optional element to match. If provided, only unregisters
+     * if the currently registered element matches. This prevents a destroyed inspector from
+     * unregistering elements that a new inspector just registered for the same path.
      */
-    unregisterElementForPath(path) {
+    unregisterElementForPath(path: string, element?: Element) {
+        if (element && this._registeredElements[path]?.element !== element) {
+            return;
+        }
         delete this._registeredElements[path];
     }
 
     /**
      * The current entity we are inspecting for overrides.
-     *
-     * @type {Observer}
      */
-    set entity(value) {
+    set entity(value: Observer) {
         if (this._entity === value) {
             return;
         }

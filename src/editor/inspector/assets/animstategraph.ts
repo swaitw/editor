@@ -1,29 +1,33 @@
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
 import { Button, Container } from '@playcanvas/pcui';
+import type { ContainerArgs } from '@playcanvas/pcui';
+import type { Application } from 'playcanvas';
 
+import { tooltip, tooltipSimpleItem } from '@/common/tooltips';
+import type { History } from '@/editor-api';
 
-import { AnimViewer } from './anim-viewer.ts';
-import { AnimstategraphAnimComponent } from './animstategraph-anim-component.ts';
-import { AnimstategraphLayers } from './animstategraph-layers.ts';
-import { AnimstategraphParameters } from './animstategraph-parameters.ts';
-import { AnimstategraphState } from './animstategraph-state.ts';
-import { AnimstategraphTransitions } from './animstategraph-transitions.ts';
-import { AnimstategraphView } from './animstategraph-view.ts';
-import { tooltip, tooltipSimpleItem } from '../../../common/tooltips.ts';
+import { AnimStateGraphAnimComponent } from '../../animstategraph/anim-component';
+import { AnimViewer } from '../../animstategraph/anim-viewer';
+import { AnimStateGraphLayers } from '../../animstategraph/layers';
+import { AnimStateGraphParameters } from '../../animstategraph/parameters';
+import { AnimStateGraphState } from '../../animstategraph/state';
+import { AnimStateGraphTransitions } from '../../animstategraph/transitions';
+import { AnimStateGraphView } from '../../animstategraph/view';
 
 const CLASS_ANIMSTATEGRAPH = 'asset-animstategraph-inspector';
 const CLASS_ANIMSTATEGRAPH_OPEN_BUTTON = `${CLASS_ANIMSTATEGRAPH}-open-button`;
 const CLASS_ANIMSTATEGRAPH_CLOSE_BUTTON = `${CLASS_ANIMSTATEGRAPH}-close-button`;
 const CLASS_ANIMSTATEGRAPH_CLOSE_BUTTON_TOOLTIP = `${CLASS_ANIMSTATEGRAPH_CLOSE_BUTTON}-tooltip`;
 
-const DOM = parent => [
+const DOM = (parent) => [
     {
-        layersPanel: new AnimstategraphLayers(parent, {
+        layersPanel: new AnimStateGraphLayers(parent, {
             headerText: 'LAYERS',
             collapsible: true
         })
     },
     {
-        parametersPanel: new AnimstategraphParameters({
+        parametersPanel: new AnimStateGraphParameters({
             headerText: 'PARAMETERS',
             collapsible: true,
             history: parent.history
@@ -38,34 +42,81 @@ const DOM = parent => [
     }
 ];
 
-class AnimstategraphAssetInspector extends Container {
-    constructor(args) {
-        args = Object.assign({
-            class: CLASS_ANIMSTATEGRAPH
-        }, args);
+type AnimStateGraphAssetInspectorArgs = {
+    assets?: ObserverList;
+    history?: History;
+    entities?: ObserverList;
+    inspectorPanelSecondary?: Container;
+} & ContainerArgs;
+
+class AnimStateGraphAssetInspector extends Container {
+    _args: AnimStateGraphAssetInspectorArgs;
+
+    _assets: Observer[] | null;
+
+    history: History;
+
+    _view: AnimStateGraphView;
+
+    _animComponentListener: AnimStateGraphAnimComponent;
+
+    _stateContainer: AnimStateGraphState;
+
+    _transitionsContainer: AnimStateGraphTransitions;
+
+    _app: Application;
+
+    _animViewer: AnimViewer;
+
+    _openEditorButton: Button;
+
+    _layersPanel: AnimStateGraphLayers;
+
+    _parametersPanel: AnimStateGraphParameters;
+
+    _assetEvents: EventHandle[];
+
+    _closeButton: Button | undefined;
+
+    _selectedLayer: number;
+
+    _openWithLayer: number | undefined;
+
+    _openInFullscreen: boolean;
+
+    _inspectorPanelSecondary: Container;
+
+    constructor(args: AnimStateGraphAssetInspectorArgs) {
+        args = Object.assign(
+            {
+                class: CLASS_ANIMSTATEGRAPH
+            },
+            args
+        );
         super(args);
         this._args = args;
         this._assets = null;
+        this._inspectorPanelSecondary = args.inspectorPanelSecondary;
         this.readOnly = !editor.call('permissions:write');
         this.history = args.history;
-        this._view = new AnimstategraphView(this, args);
-        this._animComponentListener = new AnimstategraphAnimComponent(args, this._view);
+        this._view = new AnimStateGraphView(this, args);
+        this._animComponentListener = new AnimStateGraphAnimComponent(args, this._view);
 
         this.buildDom(DOM(this));
 
-        this._stateContainer = new AnimstategraphState(args, this._view);
-        args.inspectorPanelSecondary.append(this._stateContainer);
-        this._transitionsContainer = new AnimstategraphTransitions(args, this._view);
-        args.inspectorPanelSecondary.append(this._transitionsContainer);
+        this._stateContainer = new AnimStateGraphState(args, this._view);
+        this._inspectorPanelSecondary.append(this._stateContainer);
+        this._transitionsContainer = new AnimStateGraphTransitions(args, this._view);
+        this._inspectorPanelSecondary.append(this._transitionsContainer);
         setTimeout(() => {
             this._app = editor.call('viewport:app');
             this._animViewer = new AnimViewer({
                 app: this._app,
                 class: 'animstategraph-view-anim-viewer'
             });
-            args.inspectorPanelSecondary.prepend(this._animViewer);
-            args.inspectorPanelSecondary.on('resize', () => {
-                this._animViewer._canvas.width = args.inspectorPanelSecondary.dom.offsetWidth - 1;
+            this._inspectorPanelSecondary.prepend(this._animViewer);
+            this._inspectorPanelSecondary.on('resize', () => {
+                (this._animViewer as any)._canvas.width = this._inspectorPanelSecondary.dom.offsetWidth - 1;
             });
         }, 50);
         this._openEditorButton.on('click', () => {
@@ -85,9 +136,10 @@ class AnimstategraphAssetInspector extends Container {
         editor.method('animstategraph:editor:open', () => this._openEditorButton.hidden);
     }
 
-    selectAnimStateGraph(asset, selectedItem) {
+    selectAnimStateGraph(asset: Observer, selectedItem?: unknown) {
         this._openInFullscreen = true;
         editor.call('selector:history', false);
+        editor.call('selector:clear');
         editor.call('selector:add', 'asset', asset);
         editor.once('selector:change', () => {
             editor.call('selector:history', true);
@@ -106,8 +158,8 @@ class AnimstategraphAssetInspector extends Container {
         });
     }
 
-    closeAsset(asset) {
-        const layer = this._view._selectedLayer;
+    closeAsset(asset: Observer) {
+        const layer = (this._view as any)._selectedLayer;
         const selectedItem = this._view.selectedItem;
         const redo = () => {
             this.deselectAnimStateGraph();
@@ -126,7 +178,7 @@ class AnimstategraphAssetInspector extends Container {
         redo();
     }
 
-    openAsset(asset) {
+    openAsset(asset: Observer) {
         const redo = () => {
             this.selectAnimStateGraph(asset);
         };
@@ -165,7 +217,6 @@ class AnimstategraphAssetInspector extends Container {
         this.parent.emit('fullscreenMode:on');
 
         this._closeButton = new Button({
-            text: '',
             icon: 'E389',
             class: CLASS_ANIMSTATEGRAPH_CLOSE_BUTTON
         });
@@ -185,8 +236,11 @@ class AnimstategraphAssetInspector extends Container {
         document.getElementById('layout-viewport').prepend(this._closeButton.dom);
     }
 
-
     closeFullscreenMode() {
+        if (!this._closeButton) {
+            return;
+        }
+
         this._view.unlink();
         this._stateContainer.unlink();
         this._transitionsContainer.unlink();
@@ -206,13 +260,11 @@ class AnimstategraphAssetInspector extends Container {
         }
 
         this.parent.emit('fullscreenMode:off');
-        if (this._closeButton) {
-            document.getElementById('layout-viewport').removeChild(this._closeButton.dom);
-            delete this._closeButton;
-        }
+        document.getElementById('layout-viewport').removeChild(this._closeButton.dom);
+        delete this._closeButton;
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._selectedLayer = this._openWithLayer ? this._openWithLayer : 0;
         delete this._openWithLayer;
@@ -234,4 +286,4 @@ class AnimstategraphAssetInspector extends Container {
     }
 }
 
-export { AnimstategraphAssetInspector };
+export { AnimStateGraphAssetInspector };

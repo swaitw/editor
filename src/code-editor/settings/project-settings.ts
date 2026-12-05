@@ -1,4 +1,5 @@
-import { deepCopy, insert, remove, set, unset } from '../../common/utils.ts';
+import { config } from '@/code-editor/config';
+import { deepCopy, insert, remove, set, unset } from '@/common/utils';
 
 editor.once('load', () => {
     const schema = editor.api.globals.schema;
@@ -16,10 +17,10 @@ editor.once('load', () => {
     });
 
     // sync settings with config
-    settings.on('*:set', (path, value) => {
+    settings.on('*:set', (path: string, value: unknown) => {
         set(config.project.settings, path, typeof value === 'object' ? deepCopy(value) : value);
     });
-    settings.on('*:unset', (path) => {
+    settings.on('*:unset', (path: string) => {
         unset(config.project.settings, path);
     });
     settings.on('*:insert', (path, value, index) => {

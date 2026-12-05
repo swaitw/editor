@@ -1,37 +1,26 @@
 import { Events, Observer, ObserverList } from '@playcanvas/observer';
 
+type ObserverSyncArgs = {
+    /** The item to sync */
+    item: Observer;
+    /** Whether the sync is enabled */
+    enabled?: boolean;
+    /** The prefix for the paths */
+    prefix?: any[];
+    /** The paths to allow */
+    paths?: string[];
+};
+
 class ObserverSync extends Events {
-    /**
-     * @type {Observer}
-     */
-    item;
+    item: Observer;
 
-    /**
-     * @type {boolean}
-     * @private
-     */
-    _enabled;
+    private _enabled: boolean;
 
-    /**
-     * @type {any[]}
-     * @private
-     */
-    _prefix;
+    private _prefix: any[];
 
-    /**
-     * @type {string[]}
-     * @private
-     */
-    _paths;
+    private _paths: string[];
 
-    /**
-     * @param {object} args - The arguments
-     * @param {Observer} args.item - The item to sync
-     * @param {boolean} [args.enabled] - Whether the sync is enabled
-     * @param {any[]} [args.prefix] - The prefix
-     * @param {string[]} [args.paths] - The paths
-     */
-    constructor(args) {
+    constructor(args: ObserverSyncArgs) {
         super();
 
         this.item = args.item;
@@ -47,21 +36,22 @@ class ObserverSync extends Events {
      */
     _initialize() {
         // object/array set
-        this.item.on('*:set', (path, value, valueOld) => {
+        this.item.on('*:set', (path: string, value: any, valueOld: any) => {
             if (!this._enabled) {
                 return;
             }
 
             // if this happens it's a bug
             if (this.item.sync !== this) {
-                log.error('Garbage Observer Sync still pointing to item', this.item);
+                void log.error`garbage observer sync still pointing to item: ${this.item}`;
             }
 
             // check if path is allowed
             if (this._paths) {
                 let allowedPath = false;
                 for (let i = 0; i < this._paths.length; i++) {
-                    if (path.indexOf(this._paths[i]) !== -1) {
+                    const allowed = this._paths[i];
+                    if (path.indexOf(allowed) !== -1) {
                         allowedPath = true;
                         break;
                     }
@@ -83,7 +73,7 @@ class ObserverSync extends Events {
 
             // can be array value
             const ind = path.lastIndexOf('.');
-            if (ind !== -1 && (this.item.get(path.slice(0, ind)) instanceof Array)) {
+            if (ind !== -1 && this.item.get(path.slice(0, ind)) instanceof Array) {
                 // array index should be int
                 p[p.length - 1] = parseInt(p[p.length - 1], 10);
 
@@ -95,7 +85,7 @@ class ObserverSync extends Events {
                 });
             } else {
                 // emit operation: object item set
-                const obj = {
+                const obj: { p: any[]; oi: any; od?: any } = {
                     p: p,
                     oi: value
                 };
@@ -109,7 +99,7 @@ class ObserverSync extends Events {
         });
 
         // unset
-        this.item.on('*:unset', (path, value) => {
+        this.item.on('*:unset', (path: string, value: any) => {
             if (!this._enabled) {
                 return;
             }
@@ -121,7 +111,7 @@ class ObserverSync extends Events {
         });
 
         // list move
-        this.item.on('*:move', (path, value, ind, indOld) => {
+        this.item.on('*:move', (path: string, value: any, ind: number, indOld: number) => {
             if (!this._enabled) {
                 return;
             }
@@ -132,7 +122,7 @@ class ObserverSync extends Events {
         });
 
         // list remove
-        this.item.on('*:remove', (path, value, ind) => {
+        this.item.on('*:remove', (path: string, value: any, ind: number) => {
             if (!this._enabled) {
                 return;
             }
@@ -169,15 +159,9 @@ class ObserverSync extends Events {
     /**
      * Write operation to the item based on the sharedb operation
      *
-     * @param {object} op - The sharedb operation
-     * @param {any[]} op.p - The path of the operation
-     * @param {object} op.oi - The inserted object
-     * @param {object} op.od - The deleted object
-     * @param {object} op.li - The inserted array item
-     * @param {object} op.ld - The deleted array item
-     * @param {number} op.lm - The moved array item
+     * @param op - The sharedb operation
      */
-    write(op) {
+    write(op: { p: any[]; oi?: any; od?: any; li?: any; ld?: any; lm?: number }) {
         // disable history if available
         let historyReEnable = false;
         if (this.item.history && this.item.history.enabled) {
@@ -185,25 +169,21 @@ class ObserverSync extends Events {
             this.item.history.enabled = false;
         }
 
-        if (op.hasOwnProperty('oi')) {
+        if (Object.prototype.hasOwnProperty.call(op, 'oi')) {
             // set key value
             const path = op.p.slice(this._prefix.length).join('.');
 
             this._enabled = false;
             this.item.set(path, op.oi, false, true);
             this._enabled = true;
-
-
-        } else if (op.hasOwnProperty('ld') && op.hasOwnProperty('li')) {
+        } else if (Object.prototype.hasOwnProperty.call(op, 'ld') && Object.prototype.hasOwnProperty.call(op, 'li')) {
             // set array value
             const path = op.p.slice(this._prefix.length).join('.');
 
             this._enabled = false;
             this.item.set(path, op.li, false, true);
             this._enabled = true;
-
-
-        } else if (op.hasOwnProperty('ld')) {
+        } else if (Object.prototype.hasOwnProperty.call(op, 'ld')) {
             // delete item
             const path = op.p.slice(this._prefix.length, -1).join('.');
             const ind = op.p[op.p.length - 1];
@@ -211,9 +191,7 @@ class ObserverSync extends Events {
             this._enabled = false;
             this.item.remove(path, ind, false, true);
             this._enabled = true;
-
-
-        } else if (op.hasOwnProperty('li')) {
+        } else if (Object.prototype.hasOwnProperty.call(op, 'li')) {
             // add item
             const path = op.p.slice(this._prefix.length, -1).join('.');
             const ind = op.p[op.p.length - 1];
@@ -221,9 +199,7 @@ class ObserverSync extends Events {
             this._enabled = false;
             this.item.insert(path, op.li, ind, false, true);
             this._enabled = true;
-
-
-        } else if (op.hasOwnProperty('lm')) {
+        } else if (Object.prototype.hasOwnProperty.call(op, 'lm')) {
             // item moved
             const path = op.p.slice(this._prefix.length, -1).join('.');
             const indOld = op.p[op.p.length - 1];
@@ -232,16 +208,12 @@ class ObserverSync extends Events {
             this._enabled = false;
             this.item.move(path, indOld, ind, false, true);
             this._enabled = true;
-
-
-        } else if (op.hasOwnProperty('od')) {
+        } else if (Object.prototype.hasOwnProperty.call(op, 'od')) {
             // unset key value
             const path = op.p.slice(this._prefix.length).join('.');
             this._enabled = false;
             this.item.unset(path, false, true);
             this._enabled = true;
-
-
         } else {
             console.log('unknown operation', op);
         }
@@ -254,7 +226,7 @@ class ObserverSync extends Events {
         this.emit('sync', op);
     }
 
-    set enabled(value) {
+    set enabled(value: boolean) {
         this._enabled = !!value;
     }
 

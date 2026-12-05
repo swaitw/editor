@@ -1,6 +1,6 @@
 import { Observer } from '@playcanvas/observer';
 
-import { ObserverSync } from '../../common/observer-sync.ts';
+import { ObserverSync } from '@/common/observer-sync';
 
 editor.once('load', () => {
     const syncPaths = [
@@ -11,13 +11,13 @@ editor.once('load', () => {
         'rotation',
         'scale',
         'enabled',
+        'template',
         'template_id',
         'template_ent_ids',
         'components'
     ];
 
-
-    editor.on('entities:add', (entity) => {
+    editor.on('entities:add', (entity: Observer) => {
         if (entity.sync) {
             return;
         }
@@ -29,25 +29,24 @@ editor.once('load', () => {
         });
     });
 
-
     // server > client
-    editor.on('realtime:op:entities', (op) => {
+    editor.on('realtime:op:entities', (op: { p: unknown[]; od?: unknown; oi?: unknown }) => {
         let entity = null;
         if (op.p[1]) {
             entity = editor.call('entities:get', op.p[1]);
         }
 
         if (op.p.length === 2) {
-            if (op.hasOwnProperty('od')) {
+            if (Object.prototype.hasOwnProperty.call(op, 'od')) {
                 // delete entity
                 if (entity) {
                     editor.call('entities:remove', entity);
                 } else {
                     console.log('delete operation entity not found', op);
                 }
-            } else if (op.hasOwnProperty('oi')) {
+            } else if (Object.prototype.hasOwnProperty.call(op, 'oi')) {
                 // new entity
-                editor.call('entities:add', new Observer(op.oi));
+                editor.call('entities:add', new Observer(op.oi as object));
             } else {
                 console.log('unknown operation', op);
             }

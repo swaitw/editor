@@ -1,8 +1,8 @@
-editor.once('load', () => {
+import { config } from '@/code-editor/config';
 
+editor.once('load', () => {
     // Update url with new tab order
     const updateUrl = function () {
-
         const tabs = editor.call('tabs:list');
         let str = '';
         let comma = '';
@@ -24,26 +24,19 @@ editor.once('load', () => {
         if (focusedTab) {
             query.push(`focused=${focusedTab.id}`);
         }
-        if (params.has('v2')) {
-            query.push('v2');
-        }
         if (params.has('version')) {
             query.push('version');
         }
         if (params.has('use_local_frontend')) {
-            query.push('use_local_frontend');
+            query.push(`use_local_frontend=${params.get('use_local_frontend')}`);
         }
-        if (params.has('use_local_engine')) {
-            query.push(`use_local_engine=${params.get('use_local_engine')}`);
-        }
-
         url += `?${query.join('&')}`;
 
         window.history.replaceState('', '', url);
     };
 
     let timeout;
-    const deferredUpdate = function (tab) {
+    const deferredUpdate = function (tab: { asset?: unknown }) {
         if (!tab.asset) {
             return;
         }
@@ -58,11 +51,12 @@ editor.once('load', () => {
 
     // Select tabs when ready
     const focusedParam = new URLSearchParams(window.location.search).get('focused');
-    const focusedAssetId = focusedParam && config.tabs.includes(parseInt(focusedParam, 10)) ?
-        focusedParam :
-        config.tabs[config.tabs.length - 1];
+    const focusedAssetId =
+        focusedParam && config.tabs.includes(parseInt(focusedParam, 10))
+            ? parseInt(focusedParam, 10)
+            : config.tabs[config.tabs.length - 1];
 
-    config.tabs.forEach(tab => editor.call('integration:selectWhenReady', tab));
+    config.tabs.forEach((tab) => editor.call('integration:selectWhenReady', tab));
 
-    editor.call('integration:selectWhenReady', focusedAssetId, window.config.file);
+    editor.call('integration:selectWhenReady', focusedAssetId, config.file);
 });

@@ -1,85 +1,138 @@
-import { LegacyButton } from '../../common/ui/button.ts';
-import { LegacyLabel } from '../../common/ui/label.ts';
-import { LegacyListItem } from '../../common/ui/list-item.ts';
-import { LegacyList } from '../../common/ui/list.ts';
-import { LegacyMenu } from '../../common/ui/menu.ts';
-import { LegacyPanel } from '../../common/ui/panel.ts';
-import { LegacyProgress } from '../../common/ui/progress.ts';
-import { LegacyTextField } from '../../common/ui/text-field.ts';
-import { convertDatetime } from '../../common/utils.ts';
+import type { EventHandle } from '@playcanvas/observer';
+import type { Element } from '@playcanvas/pcui';
+import { Button, Container, Label, Menu, TextInput } from '@playcanvas/pcui';
+
+import { backend } from '@/common/backend';
+import { convertDatetime } from '@/common/utils';
+import { config } from '@/editor/config';
+
+type Scene = {
+    id: number | string;
+    name: string;
+    modified: string;
+    uniqueId: string;
+};
 
 editor.once('load', () => {
-    const panel = new LegacyPanel();
-    panel.class.add('picker-scene-panel');
+    const container = new Container({
+        class: 'picker-scene-panel'
+    });
 
-    editor.call('picker:project:registerMenu', 'scenes', 'Scenes', panel);
+    editor.call('picker:project:registerMenu', 'scenes', 'Scenes', container, 'Scenes');
 
     // scene should be the default
     editor.call('picker:project:setDefaultMenu', 'scenes');
 
     if (!editor.call('permissions:write')) {
-        panel.class.add('disabled');
+        container.class.add('disabled');
     }
 
-    // progress bar and loading label
-    const loading = new LegacyLabel({
-        text: 'Loading...'
-    });
-    panel.append(loading);
+    // listing and loading scenes is core; creating, duplicating and deleting them is a backend feature
+    const manageable = !!backend().sceneManagement;
+    const canManage = () => manageable && editor.call('permissions:write');
 
-    const progressBar = new LegacyProgress({ progress: 1 });
-    progressBar.hidden = true;
-    panel.append(progressBar);
+    // disables / enables field depending on permissions
+    const handlePermissions = (field: Element) => {
+        field.enabled = canManage();
+        return editor.on(`permissions:set:${config.self.id}`, (accessLevel) => {
+            field.enabled = manageable && (accessLevel === 'write' || accessLevel === 'admin');
+        });
+    };
 
-    const filter = new LegacyTextField({
-        placeholder: 'Filter scenes'
+    const toolbar = new Container({
+        class: 'toolbar'
     });
-    filter.keyChange = true;
-    filter.renderChanges = false;
-    filter.class.add('filter');
+    container.append(toolbar);
+
+    const filter = new TextInput({
+        placeholder: 'Search',
+        keyChange: true,
+        renderChanges: false,
+        class: 'filter'
+    });
     filter.on('change', () => {
         refreshScenes();
     });
-    panel.append(filter);
+    toolbar.append(filter);
 
-    const container = new LegacyList();
-    container.class.add('scene-list');
-    panel.append(container);
-    container.hidden = true;
+    const newScene = new Button({
+        text: 'New Scene',
+        icon: 'E120',
+        class: 'new'
+    });
+    handlePermissions(newScene);
+    toolbar.append(newScene);
 
-    let tooltips = [];
-    let events = [];
-    let scenes = [];
+    // skeleton placeholder shown only while the first scene list loads
+    const skeleton = new Container({
+        class: 'scenes-skeleton'
+    });
+    for (let i = 0; i < 4; i++) {
+        const skeletonRow = document.createElement('div');
+        skeletonRow.classList.add('skeleton-row');
+        const title = document.createElement('div');
+        title.classList.add('bone', 'title');
+        const sub = document.createElement('div');
+        sub.classList.add('bone', 'sub');
+        skeletonRow.appendChild(title);
+        skeletonRow.appendChild(sub);
+        skeleton.dom.appendChild(skeletonRow);
+    }
+    skeleton.hidden = true;
+    container.append(skeleton);
 
-    let dropdownScene = null;
-    let dropdownMenu = null;
+    const sceneList = new Container({
+        dom: 'ul',
+        class: ['ui-list', 'scene-list']
+    });
+    container.append(sceneList);
+    sceneList.hidden = true;
 
-    const toggleProgress = function (toggle) {
-        loading.hidden = !toggle;
-        progressBar.hidden = !toggle;
-        container.hidden = toggle || !scenes.length;
+    // empty-state shown when the search filter matches no scenes
+    const noScenes = new Container({
+        class: 'no-filtered-scenes',
+        hidden: true
+    });
+    const noScenesText = new Label();
+    noScenes.append(noScenesText);
+    const clearSearch = document.createElement('button');
+    clearSearch.type = 'button';
+    clearSearch.classList.add('clear-search');
+    clearSearch.textContent = 'Clear search';
+    clearSearch.addEventListener('click', () => {
+        filter.value = '';
+        refreshScenes();
+    });
+    noScenes.dom.appendChild(clearSearch);
+    container.append(noScenes);
+
+    let events: EventHandle[] = [];
+    let scenes: Scene[] = [];
+    let loaded = false;
+
+    let dropdownScene: Scene | null = null;
+    let dropdownMenu: Menu | null = null;
+
+    const toggleLoading = (toggle: boolean) => {
+        skeleton.hidden = !toggle;
+        if (toggle) {
+            sceneList.hidden = true;
+            noScenes.hidden = true;
+        }
     };
 
-    const onSceneDeleted = function (sceneId) {
+    const onSceneDeleted = (sceneId: number | string) => {
         // if loaded scene deleted do not allow closing popup
-        if (!config.scene.id || parseInt(config.scene.id, 10) === parseInt(sceneId, 10)) {
+        if (!config.scene.id || parseInt(String(config.scene.id), 10) === parseInt(String(sceneId), 10)) {
             editor.call('picker:project:setClosable', false);
         }
 
-        if (panel.hidden) {
-            return;
-        }
-
-        const row = document.getElementById(`picker-scene-${sceneId}`);
-        if (row) {
-            row.parentElement.removeChild(row);
-        }
-
+        // update the cache even while hidden so the next open stays fresh
         for (let i = 0; i < scenes.length; i++) {
-            if (parseInt(scenes[i].id, 10) === parseInt(sceneId, 10)) {
+            if (parseInt(String(scenes[i].id), 10) === parseInt(String(sceneId), 10)) {
                 // close dropdown menu if current scene deleted
-                if (dropdownScene === scenes[i]) {
-                    dropdownMenu.open = false;
+                if (dropdownScene === scenes[i] && dropdownMenu) {
+                    dropdownMenu.hidden = true;
                 }
 
                 scenes.splice(i, 1);
@@ -87,19 +140,13 @@ editor.once('load', () => {
             }
         }
 
-        if (!scenes.length) {
-            container.hidden = true;
+        // re-render in place when the panel is open
+        if (!container.hidden) {
+            refreshScenes();
         }
     };
 
-    const destroyTooltips = function () {
-        tooltips.forEach((tooltip) => {
-            tooltip.destroy();
-        });
-        tooltips = [];
-    };
-
-    const destroyEvents = function () {
+    const destroyEvents = () => {
         events.forEach((evt) => {
             evt.unbind();
         });
@@ -107,7 +154,7 @@ editor.once('load', () => {
     };
 
     // sort by case insensitive alphabetical order
-    const sortScenes = function (scenes) {
+    const sortScenes = (scenes: Scene[]) => {
         scenes.sort((a, b) => {
             const aname = a.name.toLowerCase();
             const bname = b.name.toLowerCase();
@@ -131,236 +178,280 @@ editor.once('load', () => {
         });
     };
 
+    // relative time for recent edits (just now / minutes / hours / days ago),
+    // absolute date otherwise — mirrors the builds & publish window
+    const formatSceneDate = (value: string) => {
+        const d = new Date(value);
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const startOfThatDay = new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+        const days = Math.round((startOfToday - startOfThatDay) / 86400000);
+
+        if (days <= 0) {
+            const mins = Math.max(0, Math.floor((now.getTime() - d.getTime()) / 60000));
+            if (mins < 1) {
+                return 'just now';
+            }
+            if (mins < 60) {
+                return mins === 1 ? '1 minute ago' : `${mins} minutes ago`;
+            }
+            const hours = Math.floor(mins / 60);
+            return hours === 1 ? '1 hour ago' : `${hours} hours ago`;
+        }
+        if (days === 1) {
+            return 'yesterday';
+        }
+        if (days < 7) {
+            return `${days} days ago`;
+        }
+        return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+    };
+
     // create row for scene
-    const createSceneEntry = function (scene) {
-        const row = new LegacyListItem();
-        row.element.id = `picker-scene-${scene.id}`;
+    const createSceneEntry = (scene: Scene) => {
+        const row = new Container({
+            dom: 'li',
+            id: `picker-scene-${scene.id}`
+        });
 
-        container.append(row);
+        sceneList.append(row);
 
-        if (config.scene.id && parseInt(scene.id, 10) === parseInt(config.scene.id, 10)) {
+        const isCurrentScene =
+            config.scene.id && parseInt(String(scene.id), 10) === parseInt(String(config.scene.id), 10);
+
+        if (isCurrentScene) {
             row.class.add('current');
         }
 
         // scene name
-        const name = new LegacyLabel({
-            text: scene.name
+        const name = new Label({
+            text: scene.name,
+            class: isCurrentScene ? ['name', 'selectable'] : 'name'
         });
-        name.class.add('name');
 
-        row.element.appendChild(name.element);
+        row.append(name);
 
-        // scene date
-        const date = new LegacyLabel({
-            text: convertDatetime(scene.modified)
+        // current-scene badge, sits inline next to the name
+        if (isCurrentScene) {
+            const current = new Label({
+                text: 'CURRENT',
+                class: 'current-badge'
+            });
+            row.append(current);
+        }
+
+        // scene date — relative time, full timestamp on hover
+        const date = new Label({
+            text: formatSceneDate(scene.modified),
+            class: 'date'
         });
-        date.class.add('date');
-        row.element.appendChild(date.element);
+        date.dom.title = convertDatetime(scene.modified);
+        row.append(date);
 
         // dropdown
-        const dropdown = new LegacyButton({
-            text: '&#57689;'
+        const dropdown = new Button({
+            text: '\uE159',
+            class: 'dropdown'
         });
-        dropdown.class.add('dropdown');
-        row.element.appendChild(dropdown.element);
+        row.append(dropdown);
 
         dropdown.on('click', () => {
             dropdown.class.add('clicked');
-            dropdown.element.innerHTML = '&#57687;';
+            dropdown.text = '\uE157';
 
             dropdownScene = scene;
-            dropdownMenu.open = true;
-            const rect = dropdown.element.getBoundingClientRect();
-            dropdownMenu.position(rect.right - dropdownMenu.innerElement.clientWidth, rect.bottom);
+            dropdownMenu.hidden = false;
+            const rect = dropdown.dom.getBoundingClientRect();
+            const menuItems = dropdownMenu.dom.querySelector('.pcui-menu-items') as HTMLElement;
+            dropdownMenu.position(rect.right - menuItems.clientWidth, rect.bottom);
         });
 
-        if (parseInt(config.scene.id, 10) !== parseInt(scene.id, 10)) {
-            events.push(row.on('click', (e) => {
-                if (e.target === row.element || e.target === name.element || e.target === date.element) {
-                    if (parseInt(config.scene.id, 10) === parseInt(scene.id, 10)) {
-                        return;
-                    }
+        if (!isCurrentScene) {
+            events.push(
+                row.on('click', (e) => {
+                    if (e.target === row.dom || e.target === name.dom || e.target === date.dom) {
+                        if (parseInt(String(config.scene.id), 10) === parseInt(String(scene.id), 10)) {
+                            return;
+                        }
 
-                    editor.call('picker:scene:close');
-                    editor.call('scene:load', scene.uniqueId);
-                }
-            }));
+                        editor.call('picker:scene:close');
+                        editor.call('scene:load', scene.uniqueId);
+                    }
+                })
+            );
         }
 
         row.on('click', (event) => {
             // on middle click, open the scene in a new tab
             if (event.button === 1) {
-                window.open(`/editor/scene/${dropdownScene.id}`, '_blank');
+                let url = `/editor/scene/${dropdownScene.id}`;
+                const params = new URLSearchParams(location.search);
+                if (params.has('use_local_frontend')) {
+                    url += `?use_local_frontend=${params.get('use_local_frontend')}`;
+                }
+                window.open(url, '_blank');
             }
         });
 
         return row;
     };
 
-    const refreshScenes = function () {
-        dropdownMenu.open = false;
-        destroyTooltips();
+    const refreshScenes = () => {
+        if (dropdownMenu) {
+            dropdownMenu.hidden = true;
+        }
         destroyEvents();
-        container.element.innerHTML = '';
+        sceneList.clear();
         const filterScenes = scenes.filter((scene) => {
             return scene.name.toLowerCase().indexOf(filter.value.toLowerCase()) !== -1;
         });
         sortScenes(filterScenes);
-        container.hidden = filterScenes.length === 0;
+
+        const empty = filterScenes.length === 0;
+        sceneList.hidden = empty;
+        noScenes.hidden = !empty;
+        if (empty) {
+            const searching = filter.value.length > 0;
+            noScenesText.text = searching ? 'No scenes match your search.' : 'No scenes.';
+            clearSearch.style.display = searching ? '' : 'none';
+        }
+
         filterScenes.forEach(createSceneEntry);
     };
 
     // dropdown menu for each scene
-    dropdownMenu = LegacyMenu.fromData({
-        'scene-duplicate': {
-            title: 'Duplicate Scene',
-            filter: function () {
-                return editor.call('permissions:write');
-            },
-            select: function () {
-                let name = dropdownScene.name;
-                const regex = /^(.*?) (\d+)$/;
-                let numberPart = 2;
-                let namePart = dropdownScene.name;
-                const matches = dropdownScene.name.match(regex);
-                if (matches && matches.length === 3) {
-                    namePart = matches[1];
-                    numberPart = parseInt(matches[2], 10);
-                }
+    dropdownMenu = new Menu({
+        class: 'picker-scene-menu',
+        items: [
+            {
+                text: 'Duplicate Scene',
+                onIsEnabled: canManage,
+                onSelect: () => {
+                    let name;
+                    const regex = /^(.*?) (\d+)$/;
+                    let numberPart = 2;
+                    let namePart = dropdownScene.name;
+                    const matches = dropdownScene.name.match(regex);
+                    if (matches && matches.length === 3) {
+                        namePart = matches[1];
+                        numberPart = parseInt(matches[2], 10);
+                    }
 
-                // create duplicate scene name
-                while (true) {
-                    name = `${namePart} ${numberPart}`;
-                    let found = true;
-                    for (let i = 0; i < scenes.length; i++) {
-                        if (scenes[i].name === name) {
-                            numberPart++;
-                            found = false;
+                    // create duplicate scene name
+                    while (true) {
+                        name = `${namePart} ${numberPart}`;
+                        let found = true;
+                        for (let i = 0; i < scenes.length; i++) {
+                            const s = scenes[i];
+                            if (s.name === name) {
+                                numberPart++;
+                                found = false;
+                                break;
+                            }
+                        }
+
+                        if (found) {
                             break;
                         }
                     }
 
-                    if (found) {
-                        break;
-                    }
+                    editor.call('scenes:duplicate', dropdownScene.id, name);
                 }
-
-                editor.call('scenes:duplicate', dropdownScene.id, name);
-            }
-        },
-        'scene-delete': {
-            title: 'Delete Scene',
-            filter: function () {
-                return editor.call('permissions:write');
             },
-            select: function () {
-                editor.call('picker:confirm', `Are you sure you want to permanently delete scene '${dropdownScene.name}'?`);
-                editor.once('picker:confirm:yes', () => {
-                    const id = dropdownScene.id;
-                    onSceneDeleted(id);
-                    editor.call('scenes:delete', id);
-                });
-            }
-        },
-        'scene-history': {
-            title: 'Item History',
-            filter: function () {
-                return editor.call('permissions:read');
+            {
+                text: 'Delete Scene',
+                class: 'delete',
+                onIsEnabled: canManage,
+                onSelect: () => {
+                    editor.call(
+                        'picker:confirm',
+                        `Are you sure you want to permanently delete scene '${dropdownScene.name}'?`
+                    );
+                    editor.once('picker:confirm:yes', () => {
+                        const id = dropdownScene.id;
+                        onSceneDeleted(id);
+                        editor.call('scenes:delete', id);
+                    });
+                }
             },
-            select: function () {
-                editor.call('vcgraph:utils', 'launchItemHist', 'scenes', dropdownScene.id);
-            }
-        },
-        'open-scene': {
-            title: 'Open in New Tab',
-            filter: () => {
-                return editor.call('permissions:read');
+            {
+                text: 'Item History',
+                onIsEnabled: () => editor.call('permissions:read'),
+                onSelect: () => {
+                    editor.call('vcgraph:utils', 'launchItemHist', 'scenes', dropdownScene.id);
+                }
             },
-            select: () => {
-                window.open(`/editor/scene/${dropdownScene.id}`, '_blank');
+            {
+                text: 'Open in New Tab',
+                onIsEnabled: () => editor.call('permissions:read'),
+                onSelect: () => {
+                    let url = `/editor/scene/${dropdownScene.id}`;
+                    const params = new URLSearchParams(location.search);
+                    if (params.has('use_local_frontend')) {
+                        url += `?use_local_frontend=${params.get('use_local_frontend')}`;
+                    }
+                    window.open(url, '_blank');
+                }
             }
-        }
+        ]
     });
 
     editor.call('layout.root').append(dropdownMenu);
 
-    // disables / enables field depending on permissions
-    const handlePermissions = function (field) {
-        field.disabled = !editor.call('permissions:write');
-        return editor.on(`permissions:set:${config.self.id}`, (accessLevel) => {
-            if (accessLevel === 'write' || accessLevel === 'admin') {
-                field.disabled = false;
-            } else {
-                field.disabled = true;
-            }
-        });
-    };
-
     // on closing menu remove 'clicked' class from respective dropdown
-    dropdownMenu.on('open', (open) => {
-        if (!open && dropdownScene) {
+    dropdownMenu.on('hide', () => {
+        if (dropdownScene) {
             const item = document.getElementById(`picker-scene-${dropdownScene.id}`);
             if (item) {
                 const clicked = item.querySelector('.clicked');
                 if (clicked) {
                     clicked.classList.remove('clicked');
-                    clicked.innerHTML = '&#57689;';
+                    clicked.textContent = '\uE159';
                 }
             }
         }
     });
 
-    // new scene button
-    const newScene = new LegacyButton({
-        text: 'Add new Scene'
-    });
-
-    handlePermissions(newScene);
-    newScene.class.add('new');
-
-    panel.append(newScene);
-
     newScene.on('click', () => {
-        if (!editor.call('permissions:write')) {
+        if (!canManage()) {
             return;
         }
 
-        newScene.disabled = true;
+        newScene.enabled = false;
 
         // add list item
-        const listItem = new LegacyListItem();
-        container.append(listItem);
-        container.hidden = false;
+        const listItem = new Container({
+            dom: 'li',
+            class: 'new-scene'
+        });
+        sceneList.append(listItem);
+        sceneList.hidden = false;
 
         // add label
-        const label = new LegacyLabel({
-            text: 'Enter Scene name and press Enter:'
+        const label = new Label({
+            text: 'Enter Scene name and press Enter:',
+            class: 'new-scene-label'
         });
-        label.class.add('new-scene-label');
-        listItem.element.appendChild(label.element);
+        listItem.append(label);
 
         // add new scene input field
-        const input = new LegacyTextField({
-            default: 'Untitled',
-            placeholder: 'Enter Scene name and press Enter'
+        const input = new TextInput({
+            value: 'Untitled',
+            placeholder: 'Enter Scene name and press Enter',
+            blurOnEnter: false
         });
 
-        input.blurOnEnter = false;
+        listItem.append(input);
 
-        listItem.element.appendChild(input.element);
+        input.focus(true);
 
-        input.elementInput.focus();
-        input.elementInput.select();
-
-        const destroyField = function () {
+        input.once('blur', () => {
             listItem.destroy();
-            newScene.disabled = false;
-        };
+            newScene.enabled = true;
+        });
 
-        input.elementInput.addEventListener('blur', destroyField);
-
-        input.elementInput.addEventListener('keydown', (e) => {
-            if (e.keyCode === 13) {
+        input.on('keydown', (e: KeyboardEvent) => {
+            if (e.key === 'Enter') {
                 if (!input.value) {
                     return;
                 }
@@ -374,15 +465,20 @@ editor.once('load', () => {
     });
 
     // on show
-    panel.on('show', () => {
-        toggleProgress(true);
-
-        // load scenes
-        editor.call('scenes:list', (items) => {
-            toggleProgress(false);
-            scenes = items;
+    container.on('show', () => {
+        if (loaded) {
+            // render cached scenes immediately; messenger keeps them fresh
+            toggleLoading(false);
             refreshScenes();
-        });
+        } else {
+            toggleLoading(true);
+            editor.call('scenes:list', (items) => {
+                scenes = items;
+                loaded = true;
+                toggleLoading(false);
+                refreshScenes();
+            });
+        }
 
         if (editor.call('viewport:inViewport')) {
             editor.emit('viewport:hover', false);
@@ -390,14 +486,12 @@ editor.once('load', () => {
     });
 
     // on hide
-    panel.on('hide', () => {
-        destroyTooltips();
+    container.on('hide', () => {
         destroyEvents();
-        scenes = [];
 
-        // destroy scene items because same row ids
-        // might be used by download / new build popups
-        container.element.innerHTML = '';
+        // clear the rendered rows (their ids may be reused by download /
+        // new build popups) but keep the cached scenes for the next open
+        sceneList.clear();
 
         editor.emit('picker:scene:close');
 
@@ -407,7 +501,7 @@ editor.once('load', () => {
     });
 
     editor.on('viewport:hover', (state) => {
-        if (state && !panel.hidden) {
+        if (state && !container.hidden) {
             setTimeout(() => {
                 editor.emit('viewport:hover', false);
             }, 0);
@@ -424,6 +518,18 @@ editor.once('load', () => {
         editor.call('picker:project:close');
     });
 
+    editor.on('scene:name', (name) => {
+        const scene = scenes.find((scene) => parseInt(String(scene.id), 10) === parseInt(String(config.scene.id), 10));
+        if (!scene) {
+            return;
+        }
+
+        scene.name = name;
+        if (!container.hidden) {
+            refreshScenes();
+        }
+    });
+
     // subscribe to messenger scene.delete
     editor.on('messenger:scene.delete', (data) => {
         if (data.scene.branchId !== config.self.branch.id) {
@@ -434,21 +540,21 @@ editor.once('load', () => {
 
     // subscribe to messenger scene.new
     editor.on('messenger:scene.new', (data) => {
-        if (panel.hidden) {
-            return;
-        }
-        if (data.scene.branchId !== config.self.branch.id) {
+        // only maintain the cache once populated; an unopened panel fetches
+        // the full list on its first show
+        if (!loaded || data.scene.branchId !== config.self.branch.id) {
             return;
         }
 
         editor.call('scenes:get', data.scene.id, (err, scene) => {
-            if (panel.hidden) {
-                return;
-            } // check if hidden when Ajax returns
+            // keep the cache fresh even while hidden; avoid duplicates
+            if (!scenes.some((s) => parseInt(String(s.id), 10) === parseInt(String(scene.id), 10))) {
+                scenes.push(scene);
+            }
 
-            scenes.push(scene);
-
-            refreshScenes();
+            if (!container.hidden) {
+                refreshScenes();
+            }
         });
     });
 });

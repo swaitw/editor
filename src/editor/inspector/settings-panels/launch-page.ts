@@ -1,16 +1,12 @@
-import { BaseSettingsPanel } from './base.ts';
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
 const CLASS_ROOT = 'launch-page-settings-panel';
 const CLASS_ATTRIBUTES = `${CLASS_ROOT}-attributes`;
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'projectSettings',
         label: 'Enable SharedArrayBuffer',
@@ -22,7 +18,7 @@ const ATTRIBUTES = [
 ];
 
 class LaunchPageSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'LAUNCH PAGE';
         args.attributes = ATTRIBUTES;

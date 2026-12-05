@@ -1,11 +1,10 @@
 editor.once('load', () => {
     const pluginNameCheck = /[\w-]/;
-    const pluginsLoading = { };
-    const plugins = { };
+    const pluginsLoading = {};
+    const plugins = {};
     const projectSettings = editor.call('settings:project');
 
-
-    editor.method('plugins:load', (name, fn) => {
+    editor.method('plugins:load', (name: string, fn?: (err: Error | null) => void) => {
         if (!name || !pluginNameCheck.test(name)) {
             if (fn) {
                 fn(new Error('invalid plugin name'));
@@ -23,7 +22,7 @@ editor.once('load', () => {
         const element = document.createElement('script');
         element.async = false;
 
-        element.addEventListener('error', (err) => {
+        element.addEventListener('error', (err: Event) => {
             if (loaded) {
                 return;
             }
@@ -44,7 +43,7 @@ editor.once('load', () => {
                 return;
             }
 
-            if (this.readyState && (this.readyState !== 'loaded' && this.readyState === 'complete')) {
+            if (this.readyState && this.readyState !== 'loaded' && this.readyState === 'complete') {
                 return;
             }
 
@@ -68,7 +67,7 @@ editor.once('load', () => {
         editor.emit('plugins:loading', name);
     });
 
-    editor.method('plugins:unload', (name) => {
+    editor.method('plugins:unload', (name: string) => {
         if (!plugins[name]) {
             return;
         }
@@ -79,11 +78,11 @@ editor.once('load', () => {
         editor.emit('plugins:removed', name);
     });
 
-
     const pluginsPreload = projectSettings.get('plugins');
     if (pluginsPreload) {
         for (let i = 0; i < pluginsPreload.length; i++) {
-            editor.call('plugins:load', pluginsPreload[i]);
+            const plugin = pluginsPreload[i];
+            editor.call('plugins:load', plugin);
         }
     }
 });

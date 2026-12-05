@@ -1,20 +1,22 @@
 editor.once('load', () => {
-
-    function componentToHex(c) {
+    function componentToHex(c: number) {
         const hex = Math.round(c * 255).toString(16);
         return hex.length === 1 ? `0${hex}` : hex;
     }
 
-    function rgbaToHex(r, g, b, a = 1) {
+    function rgbaToHex(r: number, g: number, b: number, a = 1) {
         // Check if alpha is necessary to include
         const alphaHex = a < 1 ? componentToHex(a) : '';
         return `#${componentToHex(r)}${componentToHex(g)}${componentToHex(b)}${alphaHex}`;
     }
 
-    function parseHex(hex) {
+    function parseHex(hex: string) {
         if (hex.length === 3 || hex.length === 4) {
             // Convert shorthand hex to full hex
-            hex = hex.split('').map(c => c + c).join('');
+            hex = hex
+                .split('')
+                .map((c) => c + c)
+                .join('');
         }
         if (hex.length === 6) {
             hex += 'ff'; // Assume fully opaque if alpha isn't specified
@@ -31,16 +33,18 @@ editor.once('load', () => {
             const { red, green, blue, alpha } = colorInfo.color;
             const hex = rgbaToHex(red, green, blue, alpha); // Ensure rgbaToHex outputs the string in correct format.
 
-            return [{
-                label: hex,
-                textEdit: {
-                    range: colorInfo.range,
-                    text: hex
+            return [
+                {
+                    label: hex,
+                    textEdit: {
+                        range: colorInfo.range,
+                        text: hex
+                    }
                 }
-            }];
+            ];
         },
 
-        provideDocumentColors(model) {
+        provideDocumentColors(model: monaco.editor.ITextModel) {
             const colorInfos = [];
             const regex = /(["'`])#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})\1/gi;
             let match;
@@ -49,7 +53,6 @@ editor.once('load', () => {
                 const hex = match[2];
                 const [red, green, blue, alpha] = parseHex(hex);
 
-                // @ts-ignore
                 const range = new monaco.Range(
                     model.getPositionAt(match.index).lineNumber,
                     model.getPositionAt(match.index).column + 1,

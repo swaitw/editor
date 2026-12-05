@@ -1,32 +1,40 @@
+import type { Observer } from '@playcanvas/observer';
 import { Canvas } from '@playcanvas/pcui';
 
-import { AssetInspectorPreviewBase } from './asset-preview-base.ts';
-import { Cubemap3dThumbnailRenderer } from '../../../common/thumbnail-renderers/cubemap-3d-thumbnail-renderer.ts';
+import { Cubemap3dThumbnailRenderer } from '@/common/thumbnail-renderers/cubemap-3d-thumbnail-renderer';
+
+import { AssetInspectorPreviewBase } from './asset-preview-base';
 
 const CLASS_CANVAS = 'pcui-asset-preview-canvas';
 const CLASS_CANVAS_FLIP = 'pcui-asset-preview-canvas-flip';
 
 class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
-    constructor(args) {
+    _preview: Canvas;
+
+    _renderFrame: number | null = null;
+
+    _previewRenderer: Cubemap3dThumbnailRenderer | null = null;
+
+    private _previewRotation: [number, number] = [0, 0];
+
+    private _sx = 0;
+
+    private _sy = 0;
+
+    private _x = 0;
+
+    private _y = 0;
+
+    constructor(args: Record<string, unknown>) {
         super(args);
 
         this._preview = new Canvas({
-            canvasWidth: 320,
-            canvasHeight: 144,
-            class: [CLASS_CANVAS, CLASS_CANVAS_FLIP]
+            class: [CLASS_CANVAS, CLASS_CANVAS_FLIP],
+            useDevicePixelRatio: true
         });
-
+        this._preview.resize(320, 144);
         this.append(this._preview);
-
-        this._renderFrame = null;
-        this._previewRenderer = null;
-        this._previewRotation = [0, 0];
-        this._sx = 0;
-        this._sy = 0;
-        this._x = 0;
-        this._y = 0;
-        this._nx = 0;
-        this._ny = 0;
+        this._previewElement = this._preview.dom as HTMLElement;
     }
 
     // queue up the rendering to prevent too often renders
@@ -37,7 +45,6 @@ class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
         this._renderFrame = requestAnimationFrame(this._renderPreview.bind(this));
     }
 
-
     _renderPreview() {
         if (this._renderFrame) {
             cancelAnimationFrame(this._renderFrame);
@@ -45,8 +52,7 @@ class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
         }
 
         if (this.dom.offsetWidth !== 0 && this.dom.offsetHeight !== 0) {
-            this._preview.dom.width = this.dom.offsetWidth;
-            this._preview.dom.height = this.dom.offsetHeight;
+            this._preview.resize(this.dom.offsetWidth, this.dom.offsetHeight);
         }
         this._previewRenderer.render(
             Math.max(-90, Math.min(90, this._previewRotation[0] + (this._sy - this._y) * 0.3)),
@@ -54,21 +60,19 @@ class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
         );
     }
 
-    _onMouseDown(evt) {
-        super._onMouseDown(evt);
+    _onPointerDown(evt: PointerEvent) {
+        super._onPointerDown(evt);
 
-        if (this._mouseDown) {
+        if (this._pointerId === evt.pointerId) {
             this._sx = this._x = evt.clientX;
             this._sy = this._y = evt.clientY;
         }
     }
 
-    _onMouseMove(evt) {
-        super._onMouseMove(evt);
+    _onPointerMove(evt: PointerEvent) {
+        super._onPointerMove(evt);
 
-        if (this._dragging) {
-            this._nx = this._x - evt.clientX;
-            this._ny = this._y - evt.clientY;
+        if (this._pointerId === evt.pointerId && this._dragging) {
             this._x = evt.clientX;
             this._y = evt.clientY;
 
@@ -76,20 +80,23 @@ class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
         }
     }
 
-    _onMouseUp(evt) {
-        if (this._dragging) {
-            if ((Math.abs(this._sx - this._x) + Math.abs(this._sy - this._y)) < 8) {
-                this._preview.dom.height = this.height;
+    _onPointerUp(evt: PointerEvent) {
+        if (this._pointerId === evt.pointerId && this._dragging) {
+            if (Math.abs(this._sx - this._x) + Math.abs(this._sy - this._y) < 8) {
+                this._preview.height = this.height;
             }
 
-            this._previewRotation[0] = Math.max(-90, Math.min(90, this._previewRotation[0] + ((this._sy - this._y) * 0.3)));
+            this._previewRotation[0] = Math.max(
+                -90,
+                Math.min(90, this._previewRotation[0] + (this._sy - this._y) * 0.3)
+            );
             this._previewRotation[1] += (this._sx - this._x) * 0.3;
             this._sx = this._sy = this._x = this._y = 0;
 
             this._queueRender();
         }
 
-        super._onMouseUp(evt);
+        super._onPointerUp(evt);
     }
 
     _toggleSize() {
@@ -101,9 +108,11 @@ class CubemapAssetInspectorPreview extends AssetInspectorPreviewBase {
         this._queueRender();
     }
 
-    link(assets) {
-        super.link(assets);
-        this._previewRenderer = new Cubemap3dThumbnailRenderer(assets[0], this._preview.dom);
+    link(assets: Observer[]) {
+        this.unlink();
+        super.link();
+
+        this._previewRenderer = new Cubemap3dThumbnailRenderer(assets[0], this._preview.dom as HTMLCanvasElement);
         this._queueRender();
     }
 

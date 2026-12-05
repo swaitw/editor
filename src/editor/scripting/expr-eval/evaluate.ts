@@ -1,13 +1,14 @@
-import { parse } from './parser.ts';
+import { parse } from './parser';
+import type { ASTNode } from './parser';
+
 /**
  * Takes an expression as an AST and evaluates it.
  *
- * @param {import('./parser.js').ASTNode} node - The root node of the expression to evaluate
- * @param {{}} context - The variables used in the expression
- * @returns {*} The evaluated expression
+ * @param node - The root node of the expression to evaluate
+ * @param context - The variables used in the expression
+ * @returns The evaluated expression
  */
-function evaluateAST(node, context = {}) {
-
+function evaluateAST(node: ASTNode, context: Record<string, unknown> = {}): any {
     /**
      * Expand the context to include null and undefined.
      * This allows expressions like `a !== null`
@@ -32,9 +33,12 @@ function evaluateAST(node, context = {}) {
         case 'UnaryExpression': {
             const val = evaluateAST(node.right, expandedContext);
             switch (node.operator) {
-                case '!': return !val;
-                case '+': return +val;
-                case '-': return -val;
+                case '!':
+                    return !val;
+                case '+':
+                    return +val;
+                case '-':
+                    return -val;
                 default:
                     throw new Error(`Unknown unary operator: ${node.operator}`);
             }
@@ -44,28 +48,41 @@ function evaluateAST(node, context = {}) {
             const leftVal = evaluateAST(node.left, expandedContext);
             const rightVal = evaluateAST(node.right, expandedContext);
             switch (node.operator) {
-
                 // simple arithmetic
-                case '+': return leftVal + rightVal;
-                case '-': return leftVal - rightVal;
-                case '*': return leftVal * rightVal;
-                case '/': return leftVal / rightVal;
+                case '+':
+                    return leftVal + rightVal;
+                case '-':
+                    return leftVal - rightVal;
+                case '*':
+                    return leftVal * rightVal;
+                case '/':
+                    return leftVal / rightVal;
 
                 // comparison
-                case '<': return leftVal < rightVal;
-                case '<=': return leftVal <= rightVal;
-                case '>': return leftVal > rightVal;
-                case '>=': return leftVal >= rightVal;
+                case '<':
+                    return leftVal < rightVal;
+                case '<=':
+                    return leftVal <= rightVal;
+                case '>':
+                    return leftVal > rightVal;
+                case '>=':
+                    return leftVal >= rightVal;
 
                 // equality
-                case '==': return leftVal == rightVal; // eslint-disable-line eqeqeq
-                case '!=': return leftVal != rightVal;  // eslint-disable-line eqeqeq
-                case '===': return leftVal === rightVal;
-                case '!==': return leftVal !== rightVal;
+                case '==':
+                    return leftVal == rightVal;
+                case '!=':
+                    return leftVal != rightVal;
+                case '===':
+                    return leftVal === rightVal;
+                case '!==':
+                    return leftVal !== rightVal;
 
                 // logical
-                case '&&': return leftVal && rightVal;
-                case '||': return leftVal || rightVal;
+                case '&&':
+                    return leftVal && rightVal;
+                case '||':
+                    return leftVal || rightVal;
 
                 default:
                     throw new Error(`Unknown binary operator: ${node.operator}`);
@@ -93,13 +110,9 @@ function evaluateAST(node, context = {}) {
     }
 }
 
-
-const evaluate = (expression, context = {}) => {
-
+const evaluate = (expression: string | ASTNode, context: Record<string, unknown> = {}): any => {
     // If the expression is a string, parse it first
-    const ast = typeof expression === 'string' ?
-        parse(expression) :
-        expression;
+    const ast = typeof expression === 'string' ? parse(expression) : expression;
 
     return evaluateAST(ast, context);
 };

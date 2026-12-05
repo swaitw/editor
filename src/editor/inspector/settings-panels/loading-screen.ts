@@ -1,18 +1,14 @@
 import { Container, Button } from '@playcanvas/pcui';
 
-import { BaseSettingsPanel } from './base.ts';
-import { LegacyTooltip } from '../../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
+import type { Asset } from '@/editor-api';
 
-/** @import { Asset } from '@playcanvas/editor-api' */
+import type { Attribute } from '../attribute.type.d';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [
+const ATTRIBUTES: Attribute[] = [
     {
         observer: 'projectSettings',
         label: 'Script',
@@ -52,7 +48,17 @@ const DOM = () => [
 ];
 
 class LoadingScreenSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    _selectExistingButton: Button;
+
+    _createDefaultButton: Button;
+
+    _buttonContainer: Container;
+
+    _selectExistingTooltip: TooltipHandle;
+
+    _createDefaultTooltip: TooltipHandle;
+
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'LOADING SCREEN';
         args.attributes = ATTRIBUTES;
@@ -70,16 +76,15 @@ class LoadingScreenSettingsPanel extends BaseSettingsPanel {
             }
         });
 
-
-        this._selectExistingTooltip = LegacyTooltip.attach({
-            target: this._selectExistingButton.element,
+        this._selectExistingTooltip = TooltipHandle.attach({
+            target: this._selectExistingButton.dom,
             text: 'Select an existing loading screen script',
             align: 'bottom',
             root: editor.call('layout.root')
         });
 
-        this._createDefaultTooltip = LegacyTooltip.attach({
-            target: this._createDefaultButton.element,
+        this._createDefaultTooltip = TooltipHandle.attach({
+            target: this._createDefaultButton.dom,
             text: 'Create a default loading script',
             align: 'bottom',
             root: editor.call('layout.root')
@@ -93,11 +98,19 @@ class LoadingScreenSettingsPanel extends BaseSettingsPanel {
                 this._loadLayout();
             }
         });
+
+        // Clear the loading screen script setting when the asset is removed
+        editor.on('assets:remove', (asset) => {
+            const scriptId = this._projectSettings.get('loadingScreenScript');
+            if (scriptId && asset.get('id').toString() === scriptId.toString()) {
+                this._projectSettings.set('loadingScreenScript', null);
+            }
+        });
     }
 
     _loadLayout() {
         const scriptId = this._projectSettings.get('loadingScreenScript');
-        const asset = this._args.assets.get(scriptId);
+        const asset = (this._args.assets as { get(id: unknown): unknown }).get(scriptId);
         if (scriptId && asset) {
             this._attributesInspector.getField('loadingScreenScript').hidden = false;
             this._buttonContainer.hidden = true;
@@ -108,7 +121,7 @@ class LoadingScreenSettingsPanel extends BaseSettingsPanel {
         }
     }
 
-    _setLoadingScreen(asset) {
+    _setLoadingScreen(asset: { get: (path: string) => unknown } | null) {
         const id = asset && asset.get ? asset.get('id') : null;
         if (id) {
             this._projectSettings.set('loadingScreenScript', id.toString());
@@ -132,15 +145,25 @@ class LoadingScreenSettingsPanel extends BaseSettingsPanel {
 
     _clickCreateDefault() {
         const folder = editor.call('sourcefiles:loadingScreen:skeleton');
-        editor.call('picker:script-create', (filename) => {
-            editor.call('assets:create:script', {
-                filename: filename,
-                parent: folder && folder.apiAsset,
-                text: editor.call('sourcefiles:loadingScreen:skeleton')
-            }, (/** @type {Asset} */ asset) => {
-                this._setLoadingScreen(asset.observer);
-            });
-        });
+        const validate = (name: string) => editor.call('assets:script:checkCollision', name, folder && folder.apiAsset);
+        editor.call(
+            'picker:script-create',
+            (filename) => {
+                editor.call(
+                    'assets:create:script',
+                    {
+                        filename: filename,
+                        parent: folder && folder.apiAsset,
+                        text: editor.call('sourcefiles:loadingScreen:skeleton')
+                    },
+                    (asset: Asset) => {
+                        this._setLoadingScreen(asset.observer);
+                    }
+                );
+            },
+            undefined,
+            validate
+        );
     }
 }
 

@@ -1,49 +1,48 @@
-import { Container, Button, BindingObserversToElement } from '@playcanvas/pcui';
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import { Container, Button, Menu, BindingObserversToElement, Label } from '@playcanvas/pcui';
 
+import { bytesToHuman, convertDatetime, escapeHtml, isHttpUrl } from '@/common/utils';
+import { LOAD_SCRIPT_AS_ASSET, LOAD_SCRIPT_BEFORE_ENGINE, LOAD_SCRIPT_AFTER_ENGINE } from '@/core/constants';
 
-import { AnimationAssetInspectorPreview } from './assets/animation-preview.ts';
-import { AnimationAssetInspector } from './assets/animation.ts';
-import { AnimstategraphAssetInspector } from './assets/animstategraph.ts';
-import { AudioAssetInspector } from './assets/audio.ts';
-import { BundleAssetInspector } from './assets/bundle.ts';
-import { ContainerAssetInspector } from './assets/container.ts';
-import { CssAssetInspector } from './assets/css.ts';
-import { CubemapAssetInspectorPreview } from './assets/cubemap-preview.ts';
-import { CubemapAssetInspector } from './assets/cubemap.ts';
-import { FontAssetInspectorPreview } from './assets/font-preview.ts';
-import { FontSourceAssetInspector } from './assets/font-source.ts';
-import { FontAssetInspector } from './assets/font.ts';
-import { GSplatAssetInspector } from './assets/gsplat.ts';
-import { HtmlAssetInspector } from './assets/html.ts';
-import { JsonAssetInspector } from './assets/json.ts';
-import { MaterialAssetInspectorPreview } from './assets/material-preview.ts';
-import { MaterialAssetInspector } from './assets/material.ts';
-import { ModelAssetInspectorPreview } from './assets/model-preview.ts';
-import { ModelAssetInspector } from './assets/model.ts';
-import { RenderAssetInspectorPreview } from './assets/render-preview.ts';
-import { RenderAssetInspector } from './assets/render.ts';
-import { SceneSourceAssetInspector } from './assets/scene-source.ts';
-import { ScriptAssetInspector } from './assets/script.ts';
-import { ShaderAssetInspector } from './assets/shader.ts';
-import { SpriteAssetInspectorPreview } from './assets/sprite-preview.ts';
-import { SpriteAssetInspector } from './assets/sprite.ts';
-import { TextAssetInspector } from './assets/text.ts';
-import { TextureAssetInspectorPreview } from './assets/texture-preview.ts';
-import { TextureSourceAssetInspector } from './assets/texture-source.ts';
-import { TextureAssetInspector } from './assets/texture.ts';
-import { WasmAssetInspector } from './assets/wasm.ts';
-import { AttributesInspector } from './attributes-inspector.ts';
-import { bytesToHuman, convertDatetime } from '../../common/utils.ts';
-import { LOAD_SCRIPT_AS_ASSET, LOAD_SCRIPT_BEFORE_ENGINE, LOAD_SCRIPT_AFTER_ENGINE } from '../../core/constants.ts';
+import { AnimationAssetInspector } from './assets/animation';
+import { AnimationAssetInspectorPreview } from './assets/animation-preview';
+import { AnimStateGraphAssetInspector } from './assets/animstategraph';
+import type { AssetInspectorPreviewBase } from './assets/asset-preview-base';
+import { AudioAssetInspector } from './assets/audio';
+import { BundleAssetInspector } from './assets/bundle';
+import { ContainerAssetInspector } from './assets/container';
+import { CssAssetInspector } from './assets/css';
+import { CubemapAssetInspector } from './assets/cubemap';
+import { CubemapAssetInspectorPreview } from './assets/cubemap-preview';
+import { FontAssetInspector } from './assets/font';
+import { FontAssetInspectorPreview } from './assets/font-preview';
+import { FontSourceAssetInspector } from './assets/font-source';
+import { GSplatAssetInspector } from './assets/gsplat';
+import { HtmlAssetInspector } from './assets/html';
+import { JsonAssetInspector } from './assets/json';
+import { MaterialAssetInspector } from './assets/material';
+import { MaterialAssetInspectorPreview } from './assets/material-preview';
+import { ModelAssetInspector } from './assets/model';
+import { ModelAssetInspectorPreview } from './assets/model-preview';
+import { RenderAssetInspector } from './assets/render';
+import { RenderAssetInspectorPreview } from './assets/render-preview';
+import { SceneSourceAssetInspector } from './assets/scene-source';
+import { ScriptAssetInspector } from './assets/script';
+import { ShaderAssetInspector } from './assets/shader';
+import { SpriteAssetInspector } from './assets/sprite';
+import { SpriteAssetInspectorPreview } from './assets/sprite-preview';
+import { TemplateAssetInspectorPreview } from './assets/template-preview';
+import { TextAssetInspector } from './assets/text';
+import { TextureAssetInspector } from './assets/texture';
+import { TextureAssetInspectorPreview } from './assets/texture-preview';
+import { TextureSourceAssetInspector } from './assets/texture-source';
+import { WasmAssetInspector } from './assets/wasm';
+import type { Attribute } from './attribute.type.d';
+import { AttributesInspector } from './attributes-inspector';
 
-/**
- * @import { Attribute } from './attribute.type.d.ts'
- */
-
-/** @type {Map<string, new (...args: any[]) => any>} */
-const assetInspectors = new Map();
+const assetInspectors = new Map<string, new (...args: any[]) => any>();
 assetInspectors.set('animation', AnimationAssetInspector);
-assetInspectors.set('animstategraph', AnimstategraphAssetInspector);
+assetInspectors.set('animstategraph', AnimStateGraphAssetInspector);
 assetInspectors.set('audio', AudioAssetInspector);
 assetInspectors.set('bundle', BundleAssetInspector);
 assetInspectors.set('container', ContainerAssetInspector);
@@ -61,17 +60,15 @@ assetInspectors.set('shader', ShaderAssetInspector);
 assetInspectors.set('sprite', SpriteAssetInspector);
 assetInspectors.set('text', TextAssetInspector);
 assetInspectors.set('texture', TextureAssetInspector);
-assetInspectors.set('textureAtlas', TextureAssetInspector);
+assetInspectors.set('textureatlas', TextureAssetInspector);
 assetInspectors.set('wasm', WasmAssetInspector);
 
-/** @type {Map<string, new (...args: any[]) => any>} */
-const sourceAssetInspectors = new Map();
+const sourceAssetInspectors = new Map<string, new (...args: any[]) => any>();
 sourceAssetInspectors.set('font', FontSourceAssetInspector);
 sourceAssetInspectors.set('scene', SceneSourceAssetInspector);
 sourceAssetInspectors.set('texture', TextureSourceAssetInspector);
 
-/** @type {Map<string, new (...args: any[]) => any>} */
-const assetInspectorPreviews = new Map();
+const assetInspectorPreviews = new Map<string, new (...args: any[]) => any>();
 assetInspectorPreviews.set('animation', AnimationAssetInspectorPreview);
 assetInspectorPreviews.set('cubemap', CubemapAssetInspectorPreview);
 assetInspectorPreviews.set('font', FontAssetInspectorPreview);
@@ -80,205 +77,168 @@ assetInspectorPreviews.set('model', ModelAssetInspectorPreview);
 assetInspectorPreviews.set('render', RenderAssetInspectorPreview);
 assetInspectorPreviews.set('sprite', SpriteAssetInspectorPreview);
 assetInspectorPreviews.set('texture', TextureAssetInspectorPreview);
-assetInspectorPreviews.set('textureAtlas', TextureAssetInspectorPreview);
+assetInspectorPreviews.set('template', TemplateAssetInspectorPreview);
+assetInspectorPreviews.set('textureatlas', TextureAssetInspectorPreview);
 
 const CLASS_ROOT = 'asset-inspector';
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'ID',
-    alias: 'id',
-    path: 'id',
-    reference: 'asset:id',
-    type: 'label',
-    args: {
-        allowTextSelection: true
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'ID',
+        alias: 'id',
+        path: 'id',
+        reference: 'asset:id',
+        type: 'label',
+        args: {
+            allowTextSelection: true
+        }
+    },
+    {
+        label: 'Assets',
+        path: 'assets',
+        type: 'label'
+    },
+    {
+        label: 'Name',
+        path: 'name',
+        reference: 'asset:name',
+        type: 'string'
+    },
+    {
+        label: 'Filename',
+        path: 'filename',
+        type: 'label'
+    },
+    {
+        label: 'Tags',
+        alias: 'tags',
+        path: 'tags',
+        reference: 'asset:tags',
+        type: 'tags',
+        args: {
+            type: 'string',
+            placeholder: 'Add Tags'
+        }
+    },
+    {
+        label: 'Runtime',
+        alias: 'source',
+        type: 'label',
+        reference: 'asset:runtime'
+    },
+    {
+        label: 'Type',
+        alias: 'type',
+        reference: 'asset:type',
+        type: 'label',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'Exclude',
+        path: 'exclude',
+        reference: 'asset:exclude',
+        type: 'boolean'
+    },
+    {
+        label: 'Preload',
+        path: 'preload',
+        alias: 'preload',
+        reference: 'asset:preload',
+        type: 'boolean'
+    },
+    {
+        label: 'Loading Order',
+        alias: 'loadingOrder',
+        type: 'button',
+        reference: 'asset:script:order',
+        args: {
+            text: 'MANAGE'
+        }
+    },
+    {
+        label: 'Loading Type',
+        path: 'data.loadingType',
+        type: 'select',
+        reference: 'asset:script:loadingType',
+        args: {
+            type: 'number',
+            options: [
+                { v: LOAD_SCRIPT_AS_ASSET, t: 'Asset' },
+                { v: LOAD_SCRIPT_BEFORE_ENGINE, t: 'Before Engine' },
+                { v: LOAD_SCRIPT_AFTER_ENGINE, t: 'After Engine' }
+            ]
+        }
+    },
+    {
+        label: 'Size',
+        alias: 'size',
+        reference: 'asset:size',
+        type: 'label',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'Source',
+        alias: 'source_asset_id',
+        type: 'label',
+        reference: 'asset:source',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'Created',
+        type: 'label',
+        path: 'createdAt',
+        alias: 'created',
+        reference: 'asset:created',
+        args: {
+            renderChanges: false
+        }
+    },
+    {
+        label: 'License',
+        alias: 'license',
+        reference: 'asset:license',
+        type: 'label',
+        args: {
+            allowTextSelection: true
+        }
+    },
+    {
+        label: 'Author',
+        alias: 'author',
+        reference: 'asset:author',
+        type: 'label',
+        args: {
+            allowTextSelection: true
+        }
     }
-}, {
-    label: 'Assets',
-    path: 'assets',
-    type: 'label'
-}, {
-    label: 'Name',
-    path: 'name',
-    reference: 'asset:name',
-    type: 'string'
-}, {
-    label: 'Filename',
-    path: 'filename',
-    type: 'label'
-}, {
-    label: 'Tags',
-    alias: 'tags',
-    path: 'tags',
-    reference: 'asset:tags',
-    type: 'tags',
-    args: {
-        type: 'string',
-        placeholder: 'Add Tags'
-    }
-}, {
-    label: 'Runtime',
-    alias: 'source',
-    type: 'label',
-    reference: 'asset:runtime'
-}, {
-    label: 'Type',
-    alias: 'type',
-    reference: 'asset:type',
-    type: 'label',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'Exclude',
-    path: 'exclude',
-    reference: 'asset:exclude',
-    type: 'boolean'
-}, {
-    label: 'Preload',
-    path: 'preload',
-    alias: 'preload',
-    reference: 'asset:preload',
-    type: 'boolean'
-}, {
-    label: 'Loading Order',
-    alias: 'loadingOrder',
-    type: 'button',
-    reference: 'asset:script:order',
-    args: {
-        text: 'MANAGE'
-    }
-}, {
-    label: 'Loading Type',
-    path: 'data.loadingType',
-    type: 'select',
-    reference: 'asset:script:loadingType',
-    args: {
-        type: 'number',
-        options: [
-            { v: LOAD_SCRIPT_AS_ASSET, t: 'Asset' },
-            { v: LOAD_SCRIPT_BEFORE_ENGINE, t: 'Before Engine' },
-            { v: LOAD_SCRIPT_AFTER_ENGINE, t: 'After Engine' }
-        ]
-    }
-}, {
-    label: 'Size',
-    alias: 'size',
-    reference: 'asset:size',
-    type: 'label',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'Source',
-    alias: 'source_asset_id',
-    type: 'label',
-    reference: 'asset:source',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'Created',
-    type: 'label',
-    path: 'createdAt',
-    alias: 'created',
-    reference: 'asset:created',
-    args: {
-        renderChanges: false
-    }
-}, {
-    label: 'License',
-    alias: 'license',
-    reference: 'asset:license',
-    type: 'label',
-    args: {
-        allowTextSelection: true
-    }
-}, {
-    label: 'Author',
-    alias: 'author',
-    reference: 'asset:author',
-    type: 'label',
-    args: {
-        allowTextSelection: true
-    }
-}];
+];
 
 // Hide fields based on current asset type
 const HIDDEN_FIELDS = {
-    'tags': [
-        'folder.source',
-        'scene.source',
-        'texture.source',
-        'font.source',
-        'legacyScripts'
-    ],
-    'source_asset_id': [
-        'folder.source',
-        'scene.source',
-        'texture.source',
-        'font.source',
-        'legacyScripts'
-    ],
-    'exclude': [
-        'folder.source',
-        'scene.source',
-        'texture.source',
-        'font.source',
-        'legacyScripts'
-    ],
-    'preload': [
-        'folder.source',
-        'scene.source',
-        'texture.source',
-        'font.source',
-        'legacyScripts'
-    ],
-    'assets': [
-        'single',
-        'legacyScripts'
-    ],
-    'id': [
-        'multi',
-        'legacyScripts'
-    ],
-    'size': [
-        'folder.source',
-        'legacyScripts'
-    ],
-    'source': [
-        'legacyScripts'
-    ],
-    'name': [
-        'multi',
-        'legacyScripts'
-    ],
-    'filename': [
-        'notLegacyScripts'
-    ],
+    tags: ['folder.source', 'scene.source', 'texture.source', 'font.source', 'legacyScripts'],
+    source_asset_id: ['folder.source', 'scene.source', 'texture.source', 'font.source', 'legacyScripts'],
+    exclude: ['folder.source', 'scene.source', 'texture.source', 'font.source', 'legacyScripts'],
+    preload: ['folder.source', 'scene.source', 'texture.source', 'font.source', 'legacyScripts'],
+    assets: ['single', 'legacyScripts'],
+    id: ['multi', 'legacyScripts'],
+    size: ['folder.source', 'legacyScripts'],
+    source: ['legacyScripts'],
+    name: ['multi', 'legacyScripts'],
+    filename: ['notLegacyScripts'],
     // license and author fields are available for source scene assets only for now
-    'license': [
-        'container',
-        'render',
-        'folder',
-        'folder.source',
-        'legacyScripts'
-    ],
-    'author': [
-        'container',
-        'render',
-        'folder',
-        'folder.source',
-        'legacyScripts'
-    ]
+    license: ['container', 'render', 'folder', 'folder.source', 'legacyScripts'],
+    author: ['container', 'render', 'folder', 'folder.source', 'legacyScripts']
 };
 
 const isModelAsset = (asset) => {
     const filename = asset.get('file.filename');
-    return (filename && String(filename).match(/\.glb$/) !== null) || (asset.get('type') === 'gsplat');
+    return (filename && String(filename).match(/\.glb$/) !== null) || asset.get('type') === 'gsplat';
 };
 
 const isTextureAsset = (asset) => {
@@ -327,10 +287,45 @@ editor.method('assets:open', (assets) => {
 });
 
 class AssetInspector extends Container {
-    constructor(args) {
-        if (!args) {
-            args = {};
-        }
+    args: Record<string, unknown>;
+
+    private _projectSettings: Observer;
+
+    private _editableTypes: Record<string, boolean>;
+
+    private _assetTypes: string[];
+
+    private _licenseTypes: any[] | null = null;
+
+    private _attributesInspector: AttributesInspector;
+
+    private _containerButtons: Container;
+
+    private _btnDownloadAsset: Button;
+
+    private _btnOpenInViewer: Button;
+
+    private _btnEditAsset: Button;
+
+    private _btnEditDropdown: Button;
+
+    private _menuEditAsset: Menu;
+
+    private _btnEditSprite: Button;
+
+    private _typedAssetInspectors: Record<string, any> = {};
+
+    private _typedAssetPreviews: Record<string, AssetInspectorPreviewBase & { updatePreview?(): void }> = {};
+
+    private _assetsList: ObserverList;
+
+    private _assets: Observer[] | null = null;
+
+    private _assetEvents: EventHandle[] = [];
+
+    private _renameError: Label | null = null;
+
+    constructor(args: Record<string, unknown> = {}) {
         args.flex = true;
 
         super(args);
@@ -339,11 +334,10 @@ class AssetInspector extends Container {
 
         this.class.add(CLASS_ROOT);
 
-        this._projectSettings = args.projectSettings;
-        this._editableTypes = args.editableTypes;
+        this._projectSettings = args.projectSettings as Observer;
+        this._editableTypes = args.editableTypes as Record<string, boolean>;
 
-        this._assetTypes = editor.call('schema:assets:list');
-        this._licenseTypes = null;
+        this._assetTypes = editor.call('schema:assets:list').map((type) => type.toLowerCase());
         this._attributesInspector = new AttributesInspector({
             history: args.history,
             attributes: ATTRIBUTES
@@ -362,7 +356,7 @@ class AssetInspector extends Container {
             icon: 'E228',
             ignoreParent: true
         });
-        this._btnDownloadAsset.style.flex = 1;
+        this._btnDownloadAsset.style.flex = '1';
 
         this._containerButtons.append(this._btnDownloadAsset);
 
@@ -374,20 +368,19 @@ class AssetInspector extends Container {
             icon: 'E117',
             ignoreParent: true
         });
-        this._btnOpenInViewer.style.flex = 1;
+        this._btnOpenInViewer.style.flex = '1';
 
         this._containerButtons.append(this._btnOpenInViewer);
 
         this._btnOpenInViewer.on('click', this._onClickOpenInViewer.bind(this));
 
         // add edit button
-
         this._btnEditAsset = new Button({
             text: editor.call('permissions:write') ? 'EDIT' : 'VIEW',
             icon: 'E130',
             ignoreParent: true
         });
-        this._btnEditAsset.style.flex = 1;
+        this._btnEditAsset.style.flex = '1';
         const evtBtnEditPermissions = editor.on('permissions:writeState', (state) => {
             this._btnEditAsset.text = state ? 'EDIT' : 'VIEW';
         });
@@ -397,12 +390,55 @@ class AssetInspector extends Container {
         this._btnEditAsset.on('click', this._onClickEditAsset.bind(this));
         this._containerButtons.append(this._btnEditAsset);
 
+        // dropdown arrow to pick a specific editor
+        this._btnEditDropdown = new Button({
+            class: 'pc-icon',
+            icon: 'E235',
+            ignoreParent: true
+        });
+        this._btnEditDropdown.style.flexShrink = '0';
+        this._btnEditDropdown.style.marginLeft = '-4px';
+        this._containerButtons.append(this._btnEditDropdown);
+
+        const writeLabel = editor.call('permissions:write') ? 'Edit' : 'View';
+        this._menuEditAsset = new Menu({
+            items: [
+                {
+                    text: `${writeLabel} in Web`,
+                    icon: 'E130',
+                    onSelect: () => editor.call('assets:edit', this._assets[0], 'web')
+                },
+                {
+                    text: `${writeLabel} in VS Code`,
+                    icon: 'E130',
+                    onSelect: () => editor.call('assets:edit', this._assets[0], 'vscode')
+                },
+                {
+                    text: `${writeLabel} in Cursor`,
+                    icon: 'E130',
+                    onSelect: () => editor.call('assets:edit', this._assets[0], 'cursor')
+                },
+                {
+                    text: `${writeLabel} in Antigravity IDE`,
+                    icon: 'E130',
+                    onSelect: () => editor.call('assets:edit', this._assets[0], 'antigravity-ide')
+                }
+            ]
+        });
+        editor.call('layout.root').append(this._menuEditAsset);
+
+        this._btnEditDropdown.on('click', () => {
+            const rect = this._btnEditDropdown.dom.getBoundingClientRect();
+            this._menuEditAsset.hidden = false;
+            this._menuEditAsset.position(rect.right, rect.bottom);
+        });
+
         // add edit button
         this._btnEditSprite = new Button({
             text: 'SPRITE EDITOR',
             icon: 'E413'
         });
-        this._btnEditSprite.style.flex = 1;
+        this._btnEditSprite.style.flex = '1';
         this._btnEditSprite.on('click', this._onClickEditSprite.bind(this));
         this._containerButtons.append(this._btnEditSprite);
 
@@ -410,13 +446,16 @@ class AssetInspector extends Container {
 
         // one way binding from observers to element for name field
         // because the other way is handled by calling assets:rename
-        this._attributesInspector.getField('name').binding = new BindingObserversToElement({
+        const nameField = this._attributesInspector.getField('name');
+        nameField.binding = new BindingObserversToElement({
             history: args.history
         });
-
-        // add typed asset inspectors
-        this._typedAssetInspectors = [];
-        this._typedAssetPreviews = [];
+        this._renameError = new Label({
+            class: 'asset-rename-error',
+            hidden: true
+        });
+        nameField.parent.class.add('asset-rename-error-group');
+        nameField.parent.append(this._renameError);
 
         this._assetTypes.forEach((assetType) => {
             // check if class exists
@@ -464,36 +503,26 @@ class AssetInspector extends Container {
             }
         });
 
-        this._assetsList = args.assets;
-        this._assets = null;
-        this._assetEvents = [];
+        this._assetsList = args.assets as ObserverList;
     }
 
-    _onClickDownloadAsset(evt) {
-        const legacyScripts = this._projectSettings.get('useLegacyScripts');
-        if (this._assets[0].get('type') !== 'folder' && !(legacyScripts && this._assets[0].get('type') === 'script') && this._assets[0].get('type') !== 'sprite') {
-
-            if (this._assets[0].get('source') || this._assets[0].get('type') === 'texture' || this._assets[0].get('type') === 'audio') {
-                window.open(this._assets[0].get('file.url'));
-            } else {
-                window.open(`/api/assets/${this._assets[0].get('id')}/download?branchId=${config.self.branch.id}`);
-            }
-        }
+    _onClickDownloadAsset(evt: MouseEvent) {
+        editor.call('assets:download', this._assets[0]);
     }
 
-    _onClickOpenInViewer(evt) {
+    _onClickOpenInViewer(evt: MouseEvent) {
         editor.call('assets:open', this._assets);
     }
 
-    _onClickEditAsset(evt) {
+    _onClickEditAsset(evt: MouseEvent) {
         editor.call('assets:edit', this._assets[0]);
     }
 
-    _onClickEditSprite(evt) {
+    _onClickEditSprite(evt: MouseEvent) {
         editor.call('picker:sprites', this._assets[0]);
     }
 
-    _onClickSourceAsset(evt) {
+    _onClickSourceAsset(evt: MouseEvent) {
         const sourceId = this._assets[0].get('source_asset_id');
         if (!sourceId) {
             return;
@@ -511,50 +540,60 @@ class AssetInspector extends Container {
     _onClickLoadingOrder() {
         editor.call('selector:set', 'editorSettings', [editor.call('settings:projectUser')]);
         setTimeout(() => {
+            editor.call('editorSettings:panel:foldAll');
             editor.call('editorSettings:panel:unfold', 'scripts-order');
         }, 0);
     }
 
-    _updateFileSize(assets) {
+    _updateFileSize(path?: string) {
         if (!this._assets) {
             return;
         }
 
-        const totalSize = this._assets.map((asset) => {
-            return asset.has('file.size') ? asset.get('file.size') : 0;
-        }).reduce((total, curr) => {
-            return total + curr;
-        });
+        const totalSize = this._assets
+            .map((asset) => {
+                return asset.has('file.size') ? asset.get('file.size') : 0;
+            })
+            .reduce((total, curr) => {
+                return total + curr;
+            });
 
         this._attributesInspector.getField('size').values = this._assets.map((asset) => {
             return bytesToHuman(totalSize);
         });
     }
 
-    _updateDates(assets) {
+    _updateDates(path?: string) {
         if (!this._assets) {
             return;
         }
 
         this._attributesInspector.getField('createdAt').values = this._assets.map((asset) => {
-            return asset.get('createdAt') &&  convertDatetime(asset.get('createdAt'));
+            return asset.get('createdAt') && convertDatetime(asset.get('createdAt'));
         });
     }
 
-    _buildLicenseHtml(licenseId) {
-
-        const licenseData = this._licenseTypes.find(el => el.id === licenseId);
+    _buildLicenseHtml(licenseId: string) {
+        const licenseData = this._licenseTypes.find((el) => el.id === licenseId);
         if (!licenseData) {
             return '<Error>';
         }
-        return `<a href="${licenseData.url}" target="_blank" rel="noopener noreferrer">${licenseData.name}</a>`;
+        return this._buildLinkHtml(licenseData.name, licenseData.url);
     }
 
-    _buildAuthorHtml(author, authorUrl) {
-        return `<a href="${authorUrl}" target="_blank" rel="noopener noreferrer">${author}</a>`;
+    _buildAuthorHtml(author: string, authorUrl: string) {
+        return this._buildLinkHtml(author, authorUrl);
     }
 
-    async _updateLicense(assets) {
+    // text and url come from the asset, so only http(s) urls become links
+    _buildLinkHtml(text: string, url: string) {
+        if (!isHttpUrl(url)) {
+            return escapeHtml(text);
+        }
+        return `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${escapeHtml(text)}</a>`;
+    }
+
+    async _updateLicense(path?: string) {
         if (!this._assets) {
             return;
         }
@@ -563,8 +602,13 @@ class AssetInspector extends Container {
             this._licenseTypes = await editor.call('picker:store:licenses');
         }
 
+        // Re-check after async operation since unlink() could have been called
+        if (!this._assets) {
+            return;
+        }
+
         const licenses = this._assets.map((asset) => {
-            return asset.get('license') &&  this._buildLicenseHtml(asset.get('license.id'));
+            return asset.get('license') && this._buildLicenseHtml(asset.get('license.id'));
         });
 
         if (licenses.length > 0) {
@@ -580,7 +624,10 @@ class AssetInspector extends Container {
         }
 
         const authors = this._assets.map((asset) => {
-            return asset.get('license') &&  this._buildAuthorHtml(asset.get('license.author'), asset.get('license.authorUrl'));
+            return (
+                asset.get('license') &&
+                this._buildAuthorHtml(asset.get('license.author'), asset.get('license.authorUrl'))
+            );
         });
 
         if (authors.length > 0) {
@@ -592,14 +639,27 @@ class AssetInspector extends Container {
                 }
             }
 
-            this._attributesInspector.getField('author').dom.innerHTML  = authorHtml;
+            this._attributesInspector.getField('author').dom.innerHTML = authorHtml;
         }
     }
 
     _updateOpenInViewerButton() {
-        const allModel = this._assets.every(a => isModelAsset(a));
-        const allTexture = !allModel && this._assets.every(a => isTextureAsset(a));
+        const allModel = this._assets.every((a) => isModelAsset(a));
+        const allTexture = !allModel && this._assets.every((a) => isTextureAsset(a));
         this._btnOpenInViewer.hidden = !allModel && !allTexture;
+    }
+
+    // a font loads its descriptor and atlas itself, so their own preload does nothing — the font's
+    // flag is the only one that decides, as it was when a font was a single asset. shown but disabled,
+    // and it comes back as soon as the asset stops being a font's mirror
+    _updatePreloadField() {
+        const field = this._attributesInspector.getField('preload');
+        if (!field) {
+            return;
+        }
+        const isMirror = !!this._assets?.length && this._assets.every((a) => editor.call('fonts:isMirror', a));
+        field.enabled = !isMirror;
+        field.parent.class[isMirror ? 'add' : 'remove']('pcui-disabled');
     }
 
     _updateDownloadButton() {
@@ -621,12 +681,15 @@ class AssetInspector extends Container {
         if (this._assets) {
             if (this._assets[0].get('type') === 'script' && this._projectSettings.get('useLegacyScripts')) {
                 hidden = true;
-            } else if (this._assets.length > 1 || ['folder', 'sprite', 'animstategraph', 'render', 'template'].includes(this._assets[0].get('type'))) {
+            } else if (
+                this._assets.length > 1 ||
+                ['folder', 'sprite', 'render', 'template'].includes(this._assets[0].get('type'))
+            ) {
                 hidden = true;
             }
         }
 
-        this._btnDownloadAsset.disabled = disabled;
+        this._btnDownloadAsset.enabled = !disabled;
         this._btnDownloadAsset.hidden = hidden;
     }
 
@@ -639,14 +702,29 @@ class AssetInspector extends Container {
         });
     }
 
-    _updateAssetName(value) {
+    _updateAssetName(value: string) {
         if (!value) {
+            this._setRenameError();
             return;
         }
-        editor.call('assets:rename', this._assets[0], value);
+        const error = editor.call('assets:rename', this._assets[0], value);
+        if (error) {
+            this._setRenameError(error);
+        } else {
+            this._setRenameError();
+        }
     }
 
-    link(assets) {
+    _setRenameError(text = '') {
+        const field = this._attributesInspector.getField('name');
+        field.error = !!text;
+        if (this._renameError) {
+            this._renameError.text = text;
+            this._renameError.hidden = !text;
+        }
+    }
+
+    link(assets: Observer[]) {
         this.unlink();
 
         if (!assets || !assets.length) {
@@ -656,6 +734,7 @@ class AssetInspector extends Container {
         this._assets = assets;
 
         this._containerButtons.hidden = false;
+        this._setRenameError();
 
         const legacyScripts = this._projectSettings.get('useLegacyScripts');
 
@@ -680,6 +759,7 @@ class AssetInspector extends Container {
 
         assets.forEach((asset) => {
             this._assetEvents.push(asset.on('file.size:set', this._updateFileSize.bind(this)));
+            this._assetEvents.push(asset.on('name:set', () => this._setRenameError()));
         });
 
         this._attributesInspector.getField('source_asset_id').values = assets.map((asset) => {
@@ -716,7 +796,11 @@ class AssetInspector extends Container {
                 if (clsSource) {
                     let shouldDisplayTypedInspector = true;
                     assets.forEach((asset) => {
-                        if (asset.get('type') !== assetType.toLowerCase() || !asset.get('source') || !asset.get('type') === 'scene') {
+                        if (
+                            asset.get('type') !== assetType.toLowerCase() ||
+                            !asset.get('source') ||
+                            !asset.get('type') === 'scene'
+                        ) {
                             shouldDisplayTypedInspector = false;
                         }
                     });
@@ -747,12 +831,16 @@ class AssetInspector extends Container {
 
         // Determine if the Edit/View button should be displayed
         this._btnEditAsset.hidden = assets.length > 1 || !this._editableTypes[assets[0].get('type')];
+        this._btnEditDropdown.hidden = this._btnEditAsset.hidden;
 
         // Determine the Download button state
         this._updateDownloadButton();
 
         // Determine the open in viewer button state
         this._updateOpenInViewerButton();
+
+        // Determine whether preload is the font's to decide rather than this asset's
+        this._updatePreloadField();
 
         if (assets[0].get('type') === 'cubemap') {
             this._updateDownloadButton.bind(this)();
@@ -771,21 +859,19 @@ class AssetInspector extends Container {
         this._toggleAssetField('data.loadingType');
 
         // Set source asset attribute link
-        this._assetEvents.push(this._attributesInspector.getField('source_asset_id').on(
-            'click',
-            this._onClickSourceAsset.bind(this)
-        ));
+        this._assetEvents.push(
+            this._attributesInspector.getField('source_asset_id').on('click', this._onClickSourceAsset.bind(this))
+        );
         // Set name in S3 on change
-        this._assetEvents.push(this._attributesInspector.getField('name').on(
-            'change',
-            this._updateAssetName.bind(this)
-        ));
+        this._assetEvents.push(
+            this._attributesInspector.getField('name').on('change', this._updateAssetName.bind(this))
+        );
         this._attributesInspector.getField('source_asset_id').class.add('pcui-selectable');
 
         this.hidden = false;
     }
 
-    _toggleAssetField(attribute) {
+    _toggleAssetField(attribute: string) {
         const legacyScripts = this._projectSettings.get('useLegacyScripts');
 
         const hiddenField = HIDDEN_FIELDS[attribute];
@@ -797,15 +883,24 @@ class AssetInspector extends Container {
                 assetType += '.source';
             }
 
-            if ((attribute === 'license' || attribute === 'author')  && !asset.get('license')) {
+            if ((attribute === 'license' || attribute === 'author') && !asset.get('license')) {
                 hiddenForAnyAsset = true;
             }
 
-            if (legacyScripts && hiddenField && hiddenField.includes('legacyScripts') && asset.get('type') === 'script') {
+            if (
+                legacyScripts &&
+                hiddenField &&
+                hiddenField.includes('legacyScripts') &&
+                asset.get('type') === 'script'
+            ) {
                 hiddenForAnyAsset = true;
             }
 
-            if (hiddenField && hiddenField.includes('notLegacyScripts') && (asset.get('type') !== 'script' || !legacyScripts)) {
+            if (
+                hiddenField &&
+                hiddenField.includes('notLegacyScripts') &&
+                (asset.get('type') !== 'script' || !legacyScripts)
+            ) {
                 hiddenForAnyAsset = true;
             }
 
@@ -818,7 +913,8 @@ class AssetInspector extends Container {
             }
         });
 
-        if (hiddenForAnyAsset ||
+        if (
+            hiddenForAnyAsset ||
             (hiddenField && hiddenField.includes('multi') && this._assets.length > 1) ||
             (hiddenField && hiddenField.includes('single') && this._assets.length === 1)
         ) {
@@ -826,11 +922,11 @@ class AssetInspector extends Container {
         } else {
             this._attributesInspector.getField(attribute).parent.hidden = false;
         }
-
     }
 
     unlink() {
         super.unlink();
+        this._setRenameError();
 
         if (!this._assets) {
             return;
@@ -838,7 +934,7 @@ class AssetInspector extends Container {
 
         this._containerButtons.hidden = true;
 
-        this._assetEvents.forEach(evt => evt.unbind());
+        this._assetEvents.forEach((evt) => evt.unbind());
         this._assetEvents.length = 0;
 
         this._assets = null;

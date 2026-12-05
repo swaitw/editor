@@ -1,33 +1,36 @@
+import { BoundingBox, Color, EMITTERSHAPE_BOX, EMITTERSHAPE_SPHERE, Entity, Mat4, Vec3 } from 'playcanvas';
+import type { AppBase } from 'playcanvas';
+
 editor.once('load', () => {
     let app = null;
     let entities = [];
 
-    const BOUNDING_BOX_MIN_EXTENTS = new pc.Vec3(0.01, 0.01, 0.01);
+    const BOUNDING_BOX_MIN_EXTENTS = new Vec3(0.01, 0.01, 0.01);
 
     let visible = true;
 
-    const color = new pc.Color(1, 1, 1);
-    const colorBehind = new pc.Color(1, 1, 1, 0.2);
+    const color = new Color(1, 1, 1);
+    const colorBehind = new Color(1, 1, 1, 0.2);
 
     const points = [];
     for (let c = 0; c < 32; c++) {
-        points[c] = new pc.Vec3();
+        points[c] = new Vec3();
     }
 
     // temp variables for getBoundingBoxForHierarchy
-    const _entityResultBB = new pc.BoundingBox();
+    const _entityResultBB = new BoundingBox();
 
     // temp variables for getBoundingBoxForEntity
-    const _tmpBB = new pc.BoundingBox();
-    const _matA = new pc.Mat4();
+    const _tmpBB = new BoundingBox();
+    const _matA = new Mat4();
 
     // temp variables for entities:getBoundingBoxForEntity
-    const _resultBB = new pc.BoundingBox();
+    const _resultBB = new BoundingBox();
 
     // tmp variable used to render bounding box
-    const _selectionBB = new pc.BoundingBox();
+    const _selectionBB = new BoundingBox();
 
-    editor.on('selector:change', (type, items) => {
+    editor.on('selector:change', (type: string, items: { entity: Entity }[]) => {
         if (type === 'entity') {
             entities = items.map((item) => {
                 return item.entity;
@@ -37,14 +40,18 @@ editor.once('load', () => {
         }
     });
 
-    editor.method('gizmo:boundingbox:visible', (state) => {
+    editor.method('gizmo:boundingbox:visible', (state?: boolean) => {
+        if (state === undefined) {
+            return visible;
+        }
         if (state !== visible) {
             visible = state;
+            editor.emit('gizmo:boundingbox:visible', visible);
             editor.call('viewport:render');
         }
     });
 
-    editor.method('viewport:render:aabb', (aabb) => {
+    editor.method('viewport:render:aabb', (aabb: BoundingBox) => {
         if (!app) {
             return;
         } // webgl not available
@@ -92,15 +99,13 @@ editor.once('load', () => {
     // calculate the bounding box for a single entity and return it
     // bounding box is calculated from one of the components
     // attached to the entity in a priority order
-    const getBoundingBoxForEntity = function (entity, resultBB) {
-
+    const getBoundingBoxForEntity = function (entity: Entity, resultBB: BoundingBox): BoundingBox {
         // clear result box
         resultBB.center.set(0, 0, 0);
         resultBB.halfExtents.set(0, 0, 0);
 
         // first choice is to use the bounding box of all mesh instances on a model or render component
         if (entity.model || entity.render) {
-
             let meshInstances;
             if (entity.model && entity.model.model && entity.model.meshInstances.length) {
                 meshInstances = entity.model.meshInstances;
@@ -112,15 +117,16 @@ editor.once('load', () => {
             if (meshInstances) {
                 let first = true;
                 for (let i = 0; i < meshInstances.length; i++) {
-                    if (meshInstances[i]._hidden) {
+                    const meshInstance = meshInstances[i];
+                    if (meshInstance._hidden) {
                         continue;
                     }
 
                     if (first) {
                         first = false;
-                        resultBB.copy(meshInstances[i].aabb);
+                        resultBB.copy(meshInstance.aabb);
                     } else {
-                        resultBB.add(meshInstances[i].aabb);
+                        resultBB.add(meshInstance.aabb);
                     }
                 }
 
@@ -167,14 +173,16 @@ editor.once('load', () => {
 
             if (entity.screen.screenSpace) {
                 resultBB.center.copy(position);
-                const screenScale = entity.screen.scaleMode === 'blend' ?
-                    entity.screen._calcScale(entity.screen.resolution, entity.screen.referenceResolution) || Number.MIN_VALUE :
-                    1;
+                const screenScale =
+                    entity.screen.scaleMode === 'blend'
+                        ? entity.screen._calcScale(entity.screen.resolution, entity.screen.referenceResolution) ||
+                          Number.MIN_VALUE
+                        : 1;
 
                 resultBB.halfExtents.set(
-                    0.5 * entity.screen.resolution.x * scale.x / screenScale,
-                    0.5 * entity.screen.resolution.y * scale.y / screenScale,
-                    0.1  // small z extent since screens are 2D
+                    (0.5 * entity.screen.resolution.x * scale.x) / screenScale,
+                    (0.5 * entity.screen.resolution.y * scale.y) / screenScale,
+                    0.1 // small z extent since screens are 2D
                 );
             } else {
                 // For non-screen space, create unrotated box and transform it
@@ -182,7 +190,7 @@ editor.once('load', () => {
                 _tmpBB.halfExtents.set(
                     0.5 * entity.screen.resolution.x * scale.x,
                     0.5 * entity.screen.resolution.y * scale.y,
-                    0.1  // small z extent since screens are 2D
+                    0.1 // small z extent since screens are 2D
                 );
                 resultBB.setFromTransformedAabb(_tmpBB, entity.getWorldTransform(), true);
             }
@@ -192,7 +200,7 @@ editor.once('load', () => {
         // then element component
         if (entity.element) {
             resultBB.center.copy(entity.getPosition());
-            entity.element.worldCorners.forEach((corner) => {
+            entity.element.worldCorners.forEach((corner: Vec3) => {
                 _tmpBB.center.copy(corner);
                 _tmpBB.halfExtents.set(0, 0, 0);
                 resultBB.add(_tmpBB);
@@ -217,25 +225,29 @@ editor.once('load', () => {
                 resultBB.setFromTransformedAabb(_tmpBB, entity.getWorldTransform());
                 return resultBB;
             }
-            if (entity.particlesystem.emitterShape === pc.EMITTERSHAPE_BOX) {
+            if (entity.particlesystem.emitterShape === EMITTERSHAPE_BOX) {
                 _tmpBB.center.set(0, 0, 0);
-                _tmpBB.halfExtents.copy(entity.particlesystem.emitterExtents).scale(0.5);
+                _tmpBB.halfExtents.copy(entity.particlesystem.emitterExtents).mulScalar(0.5);
                 resultBB.setFromTransformedAabb(_tmpBB, entity.getWorldTransform());
                 return resultBB;
             }
-            if (entity.particlesystem.emitterShape === pc.EMITTERSHAPE_SPHERE) {
+            if (entity.particlesystem.emitterShape === EMITTERSHAPE_SPHERE) {
                 resultBB.center.copy(entity.getPosition());
-                resultBB.halfExtents.set(entity.particlesystem.emitterRadius, entity.particlesystem.emitterRadius, entity.particlesystem.emitterRadius);
+                resultBB.halfExtents.set(
+                    entity.particlesystem.emitterRadius,
+                    entity.particlesystem.emitterRadius,
+                    entity.particlesystem.emitterRadius
+                );
                 return resultBB;
             }
         }
 
         // then zone
         if (entity.zone) {
-            _tmpBB.halfExtents.copy(entity.zone.size).scale(0.5);
+            _tmpBB.halfExtents.copy(entity.zone.size).mulScalar(0.5);
             const position = entity.getPosition();
             const rotation = entity.getRotation();
-            _matA.setTRS(position, rotation, pc.Vec3.ONE);
+            _matA.setTRS(position, rotation, Vec3.ONE);
             resultBB.setFromTransformedAabb(_tmpBB, _matA);
             return resultBB;
         }
@@ -247,13 +259,13 @@ editor.once('load', () => {
     };
 
     // Get the bounding box the encloses a hierarchy of entities
-    // {pc.Entity} root - the root entity of the hierarchy
-    const getBoundingBoxForHierarchy = function (root, hierarchyBB) {
+    // {Entity} root - the root entity of the hierarchy
+    const getBoundingBoxForHierarchy = function (root: Entity, hierarchyBB?: BoundingBox | null): BoundingBox {
         const bb = getBoundingBoxForEntity(root, _entityResultBB);
 
         // first time through we initialize with the new boundingbox
         if (!hierarchyBB) {
-            hierarchyBB = new pc.BoundingBox();
+            hierarchyBB = new BoundingBox();
             hierarchyBB.copy(bb);
         } else {
             hierarchyBB.add(bb);
@@ -261,26 +273,28 @@ editor.once('load', () => {
 
         const children = root.children;
         for (let i = 0; i < children.length; i++) {
-            if (children[i].__editor || !(children[i] instanceof pc.Entity)) {
+            const child = children[i];
+            if (child.__editor || !(child instanceof Entity)) {
                 continue;
             }
 
             // now we pass in the bounding box to be added to
-            getBoundingBoxForHierarchy(children[i], hierarchyBB);
+            getBoundingBoxForHierarchy(child, hierarchyBB);
         }
 
         return hierarchyBB;
     };
 
-    editor.method('entities:getBoundingBoxForEntity', (entity) => {
+    editor.method('entities:getBoundingBoxForEntity', (entity: Entity) => {
         return getBoundingBoxForEntity(entity, _resultBB);
     });
 
-    editor.once('viewport:load', (application) => {
+    editor.once('viewport:load', (application: AppBase) => {
         app = application;
 
+        // the default preset draws the bounds with the engine bounding box gizmo (gizmo-helpers)
         editor.on('viewport:postUpdate', () => {
-            if (!entities.length) {
+            if (!entities.length || editor.call('gizmo:preset') !== 'classic') {
                 return;
             }
 

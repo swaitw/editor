@@ -1,198 +1,261 @@
-import { Defer } from '../../common/defer.ts';
+import { backend, UNSUPPORTED } from '@/common/backend';
+import { Defer } from '@/common/defer';
+import { supports, service } from '@/common/supports';
+import { decodeProject, storedProjectName } from '@/common/utils';
+import { config } from '@/editor/config';
+
+const UPLOAD_PART_SIZE = 20 * 1024 * 1024;
+const UPLOAD_CONCURRENCY = 4;
 
 editor.once('load', () => {
     // Create a project from data
-    editor.method('projects:create', (data, success, errorFn) => {
-        // Prepare project data for API call
-        const keys = ['name', 'description', 'private', 'private_assets', 'fork_from', 'owner', 'settings'];
-        const apiData = /** @type {any} */ ({});
-        keys.forEach((key) => {
-            apiData[key] = data[key];
-        });
+    editor.method(
+        'projects:create',
+        (data: Record<string, unknown>, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            // Prepare project data for API call
+            const keys = ['name', 'description', 'private', 'private_assets', 'fork_from', 'owner', 'settings'];
+            const apiData: any = {};
+            keys.forEach((key: string) => {
+                apiData[key] = data[key];
+            });
 
-        editor.api.globals.rest.projects.projectCreate(apiData)
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
+            const service = backend().projectCreation;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (status, err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .projectCreate(apiData)
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(decodeProject(response));
+                    }
+                })
+                .on('error', (_status: number, err: unknown) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Load a single project from id
-    editor.method('projects:getOne', (projectId, success, errorFn) => {
-        const request = editor.api.globals.rest.projects.projectGet({ projectId })
-        .on('load', (status, data) => {
-            if (success) {
-                success(data);
-            }
-        })
-        .on('error', (status, err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
+    editor.method(
+        'projects:getOne',
+        (projectId: string, success?: (data: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const request = editor.api.globals.rest.projects
+                .projectGet({ projectId })
+                .on('load', (_status: number, data: unknown) => {
+                    if (success) {
+                        success(decodeProject(data));
+                    }
+                })
+                .on('error', (_status: number, err: unknown) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
 
-        return request;
-    });
+            return request;
+        }
+    );
 
     // Load current project
-    editor.method('projects:getCurrent', (success) => {
-        editor.api.globals.rest.projects.projectGet({ projectId: config.project.id })
-        .on('load', (status, data) => {
-            if (success) {
-                success(data);
-            }
-        });
+    editor.method('projects:getCurrent', (success?: (data: unknown) => void) => {
+        editor.api.globals.rest.projects
+            .projectGet({ projectId: config.project.id })
+            .on('load', (_status: number, data: unknown) => {
+                if (success) {
+                    success(decodeProject(data));
+                }
+            });
     });
 
     // Loads all the user's projects
-    editor.method('projects:list', (id, view, success) => {
+    editor.method('projects:list', (id: string, view: string) => {
         return new Promise((resolve, reject) => {
-            editor.api.globals.rest.users.userProjects(id, view)
-            .on('load', (status, response) => {
-                resolve(response);
-            })
-            .on('error', (status, error) => {
-                reject(error);
-            });
+            const service = backend().projectList;
+            if (!service) {
+                reject(UNSUPPORTED);
+                return;
+            }
+
+            service
+                .userProjects(id, view)
+                .on('load', (_status: number, response: { result?: unknown[] }) => {
+                    response?.result?.forEach(decodeProject);
+                    resolve(response);
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    reject(error);
+                });
         });
     });
 
     // Loads all the starter kits
-    editor.method('projects:listStarterKits', (success) => {
-        editor.api.globals.rest.apps.appList('starterkit')
-        .on('load', (status, data) => {
-            if (success) {
-                success(data.result);
-            }
-        });
+    editor.method('projects:listStarterKits', (success?: (data: unknown) => void) => {
+        if (!supports('projectList')) {
+            return;
+        }
+        service('projectList')
+            .appStarterKits()
+            .on('load', (_status: number, data: { result: unknown }) => {
+                if (success) {
+                    success(data.result);
+                }
+            });
     });
 
     // Save a specified project
-    editor.method('projects:saveSettings', (project, success, errorFn) => {
-        const { id, ...data } = project;
-        editor.api.globals.rest.projects.projectUpdate({
-            projectId: id,
-            ...data
-        })
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
-            }
-        })
-        .on('error', (status, error) => {
-            if (errorFn) {
-                errorFn(error);
-            }
-        });
-    });
+    editor.method(
+        'projects:saveSettings',
+        (
+            project: { id: string; [key: string]: unknown },
+            success?: (response: unknown) => void,
+            errorFn?: (error: unknown) => void
+        ) => {
+            const { id, ...data } = project;
+            editor.api.globals.rest.projects
+                .projectUpdate({
+                    projectId: id,
+                    ...data
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(decodeProject(response));
+                    }
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    if (errorFn) {
+                        errorFn(error);
+                    }
+                });
+        }
+    );
 
     // Delete specified project
     editor.method('projects:delete', (projectId, success) => {
-        editor.api.globals.rest.projects.projectDelete({ projectId })
-        .on('load', () => {
-            if (success) {
-                success();
-            }
-        });
+        if (!supports('projectManagement')) {
+            return;
+        }
+        service('projectManagement')
+            .projectDelete({ projectId })
+            .on('load', () => {
+                if (success) {
+                    success();
+                }
+            });
     });
 
     // get job status
-    editor.method('projects:getJobStatus', (jobId) => {
+    editor.method('projects:getJobStatus', (jobId: string) => {
         return new Promise((resolve, reject) => {
-            editor.api.globals.rest.jobs.jobGet({ jobId })
-            .on('load', (status, response) => {
-                resolve(response);
-            })
-            .on('error', (status, error) => {
-                reject(error);
-            });
+            const service = backend().jobs;
+            if (!service) {
+                reject(UNSUPPORTED);
+                return;
+            }
+
+            service
+                .jobGet({ jobId })
+                .on('load', (_status: number, response: unknown) => {
+                    resolve(response);
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    reject(error);
+                });
         });
     });
 
     // Export specified project
-    editor.method('projects:export', (projectId, success, errorFn) => {
-        editor.api.globals.rest.projects.projectExport({ projectId })
-        .on('load', (status, result) => {
-            if (success) {
-                success(result);
+    editor.method(
+        'projects:export',
+        (
+            projectId: string,
+            branchId?: string,
+            success?: (result: unknown) => void,
+            errorFn?: (error: unknown) => void
+        ) => {
+            const service = backend().projectExport;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (error) => {
-            if (errorFn) {
-                errorFn(error);
-            }
-        });
-    });
+
+            service
+                .projectExport({ projectId, branchId })
+                .on('load', (status, result) => {
+                    if (success) {
+                        success(result);
+                    }
+                })
+                .on('error', (error) => {
+                    if (errorFn) {
+                        errorFn(error);
+                    }
+                });
+        }
+    );
 
     // Upload specified export
     editor.method('projects:uploadExport', async (file, progressHandler) => {
+        const service = backend().projectImport;
+        if (!service) {
+            throw new Error(UNSUPPORTED);
+        }
 
         // start upload
-        const partSize = 20 * 1024 * 1024; // 20Mb per part
-        const partsTotal = Math.ceil(file.size / partSize);
+        const partsTotal = Math.ceil(file.size / UPLOAD_PART_SIZE);
 
-        const startResponse = await editor.api.globals.rest.upload.uploadStart({
+        const startResponse = await service.uploadStart({
             filename: file.name
         });
 
         const uploadId = startResponse.uploadId;
         const key = startResponse.key;
 
-        const urlsData = await editor.api.globals.rest.upload.uploadUrls({
+        const urlsData = await service.uploadUrls({
             uploadId: uploadId,
             parts: partsTotal,
             key: key
         });
-
-        let partNumber = 1;
         const urls = urlsData.signedUrls;
 
-        // upload file chunk by chunk
-        const promises = [];
-        let completedParts = 0;
-        for (let start = 0; start < file.size; start += partSize) {
-            const end = Math.min(start + partSize, file.size);
-            const blob = file.slice(start, end); // Create a part-sized blob
-            const signedUrl = urls[partNumber - 1];
-
-            // Upload the file to S3 using the pre-signed URL
-            promises.push(fetch(signedUrl, {
-                method: 'PUT',
-                body: blob,
-                headers: {
-                    'Content-Type': 'application/zip'
-                }
-            // eslint-disable-next-line no-loop-func
-            }).then((response) => {
-                completedParts++; // Increment the number of completed parts
-                const progress = completedParts / urls.length; // Calculate progress as a fraction
-                progressHandler(progress); // Update the progress
-                return response;
-            }));
-
-            partNumber++;
-        }
-
-        // Wait for all parts to be uploaded
-        const results = await Promise.all(promises);
+        // upload the file in parts, a few at a time; progress counts the bytes sent, not finished parts
+        const loaded: number[] = new Array(partsTotal).fill(0);
+        const etags: string[] = [];
+        let next = 0;
+        const worker = async () => {
+            while (next < partsTotal) {
+                const i = next++;
+                const blob = file.slice(i * UPLOAD_PART_SIZE, Math.min((i + 1) * UPLOAD_PART_SIZE, file.size));
+                etags[i] = await new Promise<string>((resolve, reject) => {
+                    const xhr = backend().transport.xhr();
+                    xhr.open('PUT', urls[i]);
+                    xhr.setRequestHeader('Content-Type', 'application/zip');
+                    xhr.upload.onprogress = (e) => {
+                        loaded[i] = e.loaded;
+                        progressHandler(loaded.reduce((a, b) => a + b, 0) / file.size);
+                    };
+                    xhr.onload = () =>
+                        xhr.status >= 200 && xhr.status < 300
+                            ? resolve(xhr.getResponseHeader('ETag'))
+                            : reject(new Error(`Upload failed (${xhr.status})`));
+                    xhr.onerror = () => reject(new Error('Upload failed'));
+                    xhr.send(blob);
+                });
+                loaded[i] = blob.size;
+            }
+        };
+        await Promise.all(Array.from({ length: Math.min(UPLOAD_CONCURRENCY, partsTotal) }, worker));
+        progressHandler(1);
 
         // get etags from the results
-        const parts = [];
-        for (let i = 0; i < results.length; i++) {
-            const etag = results[i].headers.get('ETag');
-            const cleanEtag = etag.replace(/^"|"$/g, '');
-
-            parts.push({ PartNumber: i + 1, ETag: cleanEtag });
-        }
+        const parts = etags.map((etag, i) => ({ PartNumber: i + 1, ETag: etag.replace(/^"|"$/g, '') }));
 
         // Complete the upload
-        await editor.api.globals.rest.upload.uploadComplete({
+        await service.uploadComplete({
             uploadId: uploadId,
             parts: parts,
             key: key
@@ -205,273 +268,450 @@ editor.once('load', () => {
     // Imports specified project
     editor.method('projects:importNew', (exportUrl, ownerId) => {
         return new Promise((resolve, reject) => {
-            editor.api.globals.rest.projects.projectImport({
-                export_url: exportUrl,
-                owner: ownerId
-            })
-            .on('load', (status, response) => {
-                resolve(response);
-            })
-            .on('error', (status, error) => {
-                reject(error);
-            });
+            const service = backend().projectImport;
+            if (!service) {
+                reject(UNSUPPORTED);
+                return;
+            }
+
+            service
+                .projectImport({
+                    export_url: exportUrl,
+                    owner: ownerId
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    resolve(response);
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    reject(error);
+                });
         });
     });
 
     // Unlocks locked project
     editor.method('projects:unlockOne', (projectId, success, errorFn) => {
-        editor.api.globals.rest.projects.projectUnlock(projectId)
-        .on('load', (status, result) => {
-            if (success) {
-                success();
-            }
-        })
-        .on('error', (status, err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
+        const service = backend().projectUnlock;
+        if (!service) {
+            errorFn?.(UNSUPPORTED);
+            return;
+        }
+
+        service
+            .projectUnlock(projectId)
+            .on('load', (status, result) => {
+                if (success) {
+                    success();
+                }
+            })
+            .on('error', (_status: number, err: unknown) => {
+                if (errorFn) {
+                    errorFn(err);
+                }
+            });
     });
 
     // Transfers a specified project
     editor.method('projects:transfer', (projectId, newOwnerId) => {
         return new Promise((resolve, reject) => {
-            editor.api.globals.rest.projects.projectTransfer(projectId, {
-                owner_id: newOwnerId
-            })
-            .on('load', (status, response) => {
-                resolve(response);
-            })
-            .on('error', (status, error) => {
-                reject(error);
-            });
+            const service = backend().projectTransfer;
+            if (!service) {
+                reject(UNSUPPORTED);
+                return;
+            }
+
+            service
+                .projectTransfer(projectId, {
+                    owner_id: newOwnerId
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    resolve(response);
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    reject(error);
+                });
         });
     });
 
     // Accepts transferred project
-    editor.method('projects:acceptTransfer', (projectId) => {
+    editor.method('projects:acceptTransfer', (projectId: string) => {
         return new Promise((resolve, reject) => {
-            editor.api.globals.rest.projects.projectAcceptTransfer(projectId)
-            .on('load', (status, response) => {
-                resolve(response);
-            })
-            .on('error', (status, error) => {
-                reject(error);
-            });
+            const service = backend().projectTransfer;
+            if (!service) {
+                reject(UNSUPPORTED);
+                return;
+            }
+
+            service
+                .projectAcceptTransfer(projectId)
+                .on('load', (_status: number, response: unknown) => {
+                    resolve(response);
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    reject(error);
+                });
         });
     });
 
     // Decline transferred project
-    editor.method('projects:declineTransfer', (projectId, success, errorFn) => {
-        editor.api.globals.rest.projects.projectDeclineTransfer(projectId)
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
+    editor.method(
+        'projects:declineTransfer',
+        (projectId: string, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const service = backend().projectTransfer;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .projectDeclineTransfer(projectId)
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(response);
+                    }
+                })
+                .on('error', (err) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Watches a particular project
-    editor.method('projects:watch', (projectId, success, errorFn) => {
-        editor.api.globals.rest.watch.watchCreate({
-            scope: {
-                type: 'project',
-                id: projectId
+    editor.method(
+        'projects:watch',
+        (projectId: string, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const service = backend().projectFollowing;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
-            }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .watchCreate({
+                    scope: {
+                        type: 'project',
+                        id: projectId
+                    }
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(response);
+                    }
+                })
+                .on('error', (err) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Unwatches a particular project
-    editor.method('projects:unwatch', (watchId, success, errorFn) => {
-        editor.api.globals.rest.watch.watchDelete(watchId)
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
+    editor.method(
+        'projects:unwatch',
+        (watchId: string, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const service = backend().projectFollowing;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .watchDelete(watchId)
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(response);
+                    }
+                })
+                .on('error', (err) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Stars a particular project
-    editor.method('projects:star', (starType, projectId, success, errorFn) => {
-        editor.api.globals.rest.star.starCreate({
-            scope: { type: starType, id: projectId }
-        })
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
+    editor.method(
+        'projects:star',
+        (
+            starType: string,
+            projectId: string,
+            success?: (response: unknown) => void,
+            errorFn?: (err: unknown) => void
+        ) => {
+            const service = backend().projectFollowing;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .starCreate({
+                    scope: { type: starType, id: projectId }
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(response);
+                    }
+                })
+                .on('error', (err) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Unstars a particular project
-    editor.method('projects:unstar', (starId, success, errorFn) => {
-        editor.api.globals.rest.star.starDelete(starId)
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
+    editor.method(
+        'projects:unstar',
+        (starId: string, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const service = backend().projectFollowing;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+
+            service
+                .starDelete(starId)
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(response);
+                    }
+                })
+                .on('error', (err) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Fork project
-    editor.method('projects:fork', (data, success, errorFn) => {
-        const deferred = new Defer();
+    editor.method(
+        'projects:fork',
+        (
+            data: Record<string, unknown>,
+            success?: (promise: Promise<unknown>) => void,
+            errorFn?: (promise: Promise<unknown>) => void
+        ) => {
+            const deferred = new Defer();
 
-        editor.api.globals.rest.projects.projectCreate(data)
-        .on('load', (status, response) => {
-            deferred.resolve(response);
-            if (success) {
-                success(deferred.promise);
+            const service = backend().projectCreation;
+            if (!service) {
+                deferred.reject(UNSUPPORTED);
+                errorFn?.(deferred.promise);
+                return;
             }
-        })
-        .on('error', (status, response) => {
-            if (status > 0) {
-                deferred.reject(`${status}: ${response}`);
-            }
-            if (errorFn) {
-                errorFn(deferred.promise);
-            }
-        });
-    });
+
+            service
+                .projectCreate(data)
+                .on('load', (_status: number, response: unknown) => {
+                    deferred.resolve(response);
+                    if (success) {
+                        success(deferred.promise);
+                    }
+                })
+                .on('error', (status: number, response: unknown) => {
+                    if (status > 0) {
+                        deferred.reject(`${status}: ${response}`);
+                    }
+                    if (errorFn) {
+                        errorFn(deferred.promise);
+                    }
+                });
+        }
+    );
 
     // Get project activity
     editor.method('projects:activity', (projectId, success, errorFn) => {
-        editor.api.globals.rest.projects.projectActivity(projectId)
-        .on('load', (status, data) => {
-            if (success) {
-                success(data);
-            }
-        })
-        .on('error', (err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
+        const service = backend().projectList;
+        if (!service) {
+            errorFn?.(UNSUPPORTED);
+            return;
+        }
+
+        service
+            .projectActivity(projectId)
+            .on('load', (_status: number, data: unknown) => {
+                if (success) {
+                    success(data);
+                }
+            })
+            .on('error', (err: unknown) => {
+                if (errorFn) {
+                    errorFn(err);
+                }
+            });
     });
 
     // Saves specified data to server
-    editor.method('projects:save', (project, data, success, errorFn) => {
-        editor.api.globals.rest.projects.projectUpdate({
-            projectId: project.id,
-            ...data
-        })
-        .on('load', (status, response) => {
-            if (success) {
-                success(response);
-            }
-        })
-        .on('error', (status, err) => {
-            if (errorFn) {
-                errorFn(err);
-            }
-        });
-    });
+    editor.method(
+        'projects:save',
+        (
+            project: { id: string },
+            data: Record<string, unknown>,
+            success?: (response: unknown) => void,
+            errorFn?: (err: unknown) => void
+        ) => {
+            editor.api.globals.rest.projects
+                .projectUpdate({
+                    projectId: project.id,
+                    ...data
+                })
+                .on('load', (_status: number, response: unknown) => {
+                    if (success) {
+                        success(decodeProject(response));
+                    }
+                })
+                .on('error', (_status: number, err: unknown) => {
+                    if (errorFn) {
+                        errorFn(err);
+                    }
+                });
+        }
+    );
 
     // Gets list of project collaborators
-    editor.method('projects:getCollaborators', (project, success, errorFn) => {
-        editor.api.globals.rest.projects.projectCollabList(project.id)
-        .on('load', (status, data) => {
-            if (success) {
-                success(data.result);
+    editor.method(
+        'projects:getCollaborators',
+        (
+            project: { id: string },
+            success?: (result: unknown) => void,
+            errorFn?: (status: number, error: unknown) => void
+        ) => {
+            const service = backend().teamList;
+            if (!service) {
+                errorFn?.(0, UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (status, error) => {
-            if (errorFn) {
-                errorFn(status, error);
-            }
-        });
-    });
+
+            service
+                .projectCollabList(project.id)
+                .on('load', (_status: number, data: unknown) => {
+                    if (success) {
+                        success(data.result);
+                    }
+                })
+                .on('error', (status: number, error: unknown) => {
+                    if (errorFn) {
+                        errorFn(status, error);
+                    }
+                });
+        }
+    );
 
     // Gets list of invitations to a project
-    editor.method('projects:invitations', (options, success, errorFn) => {
-        editor.api.globals.rest.invitations.invitationList(options)
-        .on('load', (status, data) => {
-            if (success) {
-                success(data.result);
+    editor.method(
+        'projects:invitations',
+        (options: Record<string, unknown>, success?: (result: unknown) => void, errorFn?: (error: unknown) => void) => {
+            const service = backend().teamList;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (status, error) => {
-            if (errorFn) {
-                errorFn(error);
-            }
-        });
-    });
+
+            // invitations find the project by its name as stored
+            const project = options.project as { name: string } | undefined;
+            service
+                .invitationList(
+                    project ? { ...options, project: { ...project, name: storedProjectName(project.name) } } : options
+                )
+                .on('load', (_status: number, data: unknown) => {
+                    if (success) {
+                        success(data.result);
+                    }
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    if (errorFn) {
+                        errorFn(error);
+                    }
+                });
+        }
+    );
 
     // Creates invitation for project
-    editor.method('projects:createInvitation', (project, email, permission, success, errorFn) => {
-        editor.api.globals.rest.invitations.invitationCreate({
-            project_owner: project.owner,
-            project_name: project.name,
-            email: email,
-            permission: permission
-        })
-        .on('load', (status, data) => {
-            if (success) {
-                success(data);
+    editor.method(
+        'projects:createInvitation',
+        (
+            project: { owner: string; name: string },
+            email: string,
+            permission: string,
+            success?: (data: unknown) => void,
+            errorFn?: (error: unknown) => void
+        ) => {
+            const service = backend().teamManagement;
+            if (!service) {
+                errorFn?.(UNSUPPORTED);
+                return;
             }
-        })
-        .on('error', (status, error) => {
-            if (errorFn) {
-                errorFn(error);
-            }
-        });
-    });
+
+            service
+                .invitationCreate({
+                    project_owner: project.owner,
+                    project_name: storedProjectName(project.name),
+                    email: email,
+                    permission: permission
+                })
+                .on('load', (_status: number, data: unknown) => {
+                    if (success) {
+                        success(data);
+                    }
+                })
+                .on('error', (_status: number, error: unknown) => {
+                    if (errorFn) {
+                        errorFn(error);
+                    }
+                });
+        }
+    );
 
     // Deletes invitation for project
-    editor.method('projects:deleteInvitation', (invitation, success, errorFn) => {
-        editor.api.globals.rest.invitations.invitationDelete(invitation.key)
-        .on('load', () => {
-            if (success) {
-                success();
+    editor.method(
+        'projects:deleteInvitation',
+        (invitation: { key: string }, success?: () => void, errorFn?: () => void) => {
+            const service = backend().teamManagement;
+            if (!service) {
+                errorFn?.();
+                return;
             }
-        })
-        .on('error', () => {
-            if (errorFn) {
-                errorFn();
-            }
-        });
-    });
 
-    editor.method('projects:setPrimaryApp', (appId, success, errorFn) => {
-        const prevPrimary = config.project.primaryApp;
-        config.project.primaryApp = parseInt(appId, 10);
-        editor.call('projects:save', config.project, {
-            primary_app: config.project.primaryApp
-        }, success, (err) => {
-            config.project.primaryApp = prevPrimary;
-            errorFn(err);
-        });
-    });
+            service
+                .invitationDelete(invitation.key)
+                .on('load', () => {
+                    if (success) {
+                        success();
+                    }
+                })
+                .on('error', () => {
+                    if (errorFn) {
+                        errorFn();
+                    }
+                });
+        }
+    );
+
+    editor.method(
+        'projects:setPrimaryApp',
+        (appId: string, success?: (response: unknown) => void, errorFn?: (err: unknown) => void) => {
+            const prevPrimary = config.project.primaryApp;
+            config.project.primaryApp = parseInt(appId, 10);
+            editor.call(
+                'projects:save',
+                config.project,
+                {
+                    primary_app: config.project.primaryApp
+                },
+                success,
+                (err) => {
+                    config.project.primaryApp = prevPrimary;
+                    errorFn(err);
+                }
+            );
+        }
+    );
 
     editor.on('messenger:project.primary_app', (data) => {
         const primaryApp = parseInt(data.project.primary_app, 10);
@@ -481,5 +721,4 @@ editor.once('load', () => {
 
         editor.emit('projects:primaryApp', primaryApp, prev);
     });
-
 });

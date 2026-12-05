@@ -1,40 +1,46 @@
-import { LocalStorage } from '@playcanvas/editor-api';
+import type { EventHandle, Observer, ObserverList } from '@playcanvas/observer';
+import type { TextInput, VectorInput } from '@playcanvas/pcui';
 import { Container, Button, Menu } from '@playcanvas/pcui';
 
-import { AttributesInspector } from './attributes-inspector.ts';
-import { AnimComponentInspector } from './components/anim.ts';
-import { AnimationComponentInspector } from './components/animation.ts';
-import { AudiolistenerComponentInspector } from './components/audiolistener.ts';
-import { AudiosourceComponentInspector } from './components/audiosource.ts';
-import { ButtonComponentInspector } from './components/button.ts';
-import { CameraComponentInspector } from './components/camera.ts';
-import { CollisionComponentInspector } from './components/collision.ts';
-import { ElementComponentInspector } from './components/element.ts';
-import { GSplatComponentInspector } from './components/gsplat.ts';
-import { LayoutchildComponentInspector } from './components/layoutchild.ts';
-import { LayoutgroupComponentInspector } from './components/layoutgroup.ts';
-import { LightComponentInspector } from './components/light.ts';
-import { ModelComponentInspector } from './components/model.ts';
-import { ParticlesystemComponentInspector } from './components/particlesystem.ts';
-import { RenderComponentInspector } from './components/render.ts';
-import { RigidbodyComponentInspector } from './components/rigidbody.ts';
-import { ScreenComponentInspector } from './components/screen.ts';
-import { ScriptComponentInspector } from './components/script.ts';
-import { ScrollbarComponentInspector } from './components/scrollbar.ts';
-import { ScrollviewComponentInspector } from './components/scrollview.ts';
-import { SoundComponentInspector } from './components/sound.ts';
-import { SpriteComponentInspector } from './components/sprite.ts';
-import { ZoneComponentInspector } from './components/zone.ts';
-import { COMPONENT_LOGOS } from '../../core/constants.ts';
-import { TemplatesEntityInspector } from '../templates/templates-entity-inspector.ts';
-import { TemplateOverrideInspector } from '../templates/templates-override-inspector.ts';
+import { createLog } from '@/common/sentry';
+import { COMPONENT_LOGOS } from '@/core/constants';
+import { LocalStorage } from '@/editor-api';
+import type { EntityObserver, History } from '@/editor-api';
 
-/**
- * @import { Attribute } from './attribute.type.d.ts'
- */
+import { TemplatesEntityInspector } from '../templates/templates-entity-inspector';
+import { TemplateOverrideInspector } from '../templates/templates-override-inspector';
 
-/** @type {Map<string, new (...args: any[]) => any>} */
-const componentToConstructor = new Map();
+import type { Attribute } from './attribute.type.d';
+import { AttributesInspector } from './attributes-inspector';
+import { AnimComponentInspector } from './components/anim';
+import { AnimationComponentInspector } from './components/animation';
+import { AudiolistenerComponentInspector } from './components/audiolistener';
+import { AudiosourceComponentInspector } from './components/audiosource';
+import { ButtonComponentInspector } from './components/button';
+import { CameraComponentInspector } from './components/camera';
+import { CollisionComponentInspector } from './components/collision';
+import type { ComponentInspector } from './components/component';
+import { ElementComponentInspector } from './components/element';
+import { GSplatComponentInspector } from './components/gsplat';
+import { JointComponentInspector } from './components/joint';
+import { LayoutchildComponentInspector } from './components/layoutchild';
+import { LayoutgroupComponentInspector } from './components/layoutgroup';
+import { LightComponentInspector } from './components/light';
+import { ModelComponentInspector } from './components/model';
+import { ParticlesystemComponentInspector } from './components/particlesystem';
+import { RenderComponentInspector } from './components/render';
+import { RigidbodyComponentInspector } from './components/rigidbody';
+import { ScreenComponentInspector } from './components/screen';
+import { ScriptComponentInspector } from './components/script';
+import { ScrollbarComponentInspector } from './components/scrollbar';
+import { ScrollviewComponentInspector } from './components/scrollview';
+import { SoundComponentInspector } from './components/sound';
+import { SpriteComponentInspector } from './components/sprite';
+import { ZoneComponentInspector } from './components/zone';
+
+const log = createLog('<PATH>');
+
+const componentToConstructor = new Map<string, new (...args: any[]) => any>();
 componentToConstructor.set('anim', AnimComponentInspector);
 componentToConstructor.set('animation', AnimationComponentInspector);
 componentToConstructor.set('audiolistener', AudiolistenerComponentInspector);
@@ -58,6 +64,7 @@ componentToConstructor.set('sound', SoundComponentInspector);
 componentToConstructor.set('sprite', SpriteComponentInspector);
 componentToConstructor.set('zone', ZoneComponentInspector);
 componentToConstructor.set('gsplat', GSplatComponentInspector);
+componentToConstructor.set('joint', JointComponentInspector);
 
 const CLASS_ROOT = 'entity-inspector';
 const CLASS_NO_COMPONENTS = `${CLASS_ROOT}-no-components`;
@@ -66,44 +73,44 @@ const CLASS_ADD_COMPONENT = `${CLASS_ROOT}-add-component`;
 const CONTEXT_MENU_OFFSET = 10;
 
 const additionalComponents = {
-    'light': [
-        { title: 'Directional Light', icon: 'directional', data: { 'type': 'directional' } },
-        { title: 'Omni Light', icon: 'point', data: { 'type': 'point', 'shadowResolution': 256 } },
-        { title: 'Spot Light', icon: 'spot', data: { 'type': 'spot' } }
+    light: [
+        { title: 'Directional Light', icon: 'directional', data: { type: 'directional' } },
+        { title: 'Omni Light', icon: 'point', data: { type: 'point', shadowResolution: 256 } },
+        { title: 'Spot Light', icon: 'spot', data: { type: 'spot' } }
     ],
-    'camera': [
-        { title: 'Perspective', icon: 'camera', data: { 'projection': 0 } },
-        { title: 'Orthographic', icon: 'camera', data: { 'projection': 1 } }
+    camera: [
+        { title: 'Perspective', icon: 'camera', data: { projection: 0 } },
+        { title: 'Orthographic', icon: 'camera', data: { projection: 1 } }
     ],
-    'sprite': [
+    sprite: [
         {
             title: 'Animated Sprite',
             icon: 'animatedsprite',
             data: {
-                'type': 'animated',
-                'clips': {
+                type: 'animated',
+                clips: {
                     '0': {
-                        'name': 'Clip 1',
-                        'fps': 10,
-                        'loop': true,
-                        'autoPlay': true,
-                        'spriteAsset': null
+                        name: 'Clip 1',
+                        fps: 10,
+                        loop: true,
+                        autoPlay: true,
+                        spriteAsset: null
                     }
                 },
-                'autoPlayClip': 'Clip 1'
+                autoPlayClip: 'Clip 1'
             }
         }
     ],
-    'screen': [
-        { title: '2D Screen', icon: '2d-screen', data: { 'screenSpace': true } },
-        { title: '3D Screen', icon: '3d-screen', data: { 'screenSpace': false } }
+    screen: [
+        { title: '2D Screen', icon: '2d-screen', data: { screenSpace: true } },
+        { title: '3D Screen', icon: '3d-screen', data: { screenSpace: false } }
     ]
 };
 
-const getSubMenu = function (key) {
-
+const getSubMenu = function (key: string) {
     switch (key) {
-        case 'sprite': return '2d-sub-menu';
+        case 'sprite':
+            return '2d-sub-menu';
 
         case 'render':
         case 'model':
@@ -120,11 +127,14 @@ const getSubMenu = function (key) {
 
         case 'rigidbody':
         case 'collision':
+        case 'joint':
             return 'physics-sub-menu';
 
-        case 'light': return 'light-sub-menu';
+        case 'light':
+            return 'light-sub-menu';
 
-        case 'camera': return 'camera-sub-menu';
+        case 'camera':
+            return 'camera-sub-menu';
 
         case 'element':
         case 'screen':
@@ -140,65 +150,96 @@ const getSubMenu = function (key) {
     }
 };
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Enabled',
-    path: 'enabled',
-    reference: 'entity:enabled',
-    type: 'boolean'
-}, {
-    label: 'Name',
-    path: 'name',
-    reference: 'entity:name',
-    type: 'string'
-}, {
-    label: 'Tags',
-    path: 'tags',
-    reference: 'entity:tags',
-    type: 'tags',
-    args: {
-        type: 'string',
-        placeholder: 'Add Tags'
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Enabled',
+        path: 'enabled',
+        reference: 'entity:enabled',
+        type: 'boolean'
+    },
+    {
+        label: 'Name',
+        path: 'name',
+        reference: 'entity:name',
+        type: 'string'
+    },
+    {
+        label: 'Tags',
+        path: 'tags',
+        reference: 'entity:tags',
+        type: 'tags',
+        args: {
+            type: 'string',
+            placeholder: 'Add Tags'
+        }
+    },
+    {
+        label: 'Position',
+        path: 'position',
+        reference: 'entity:position',
+        type: 'vec3',
+        args: {
+            placeholder: ['X', 'Y', 'Z'],
+            precision: 3,
+            step: 0.5
+        }
+    },
+    {
+        label: 'Rotation',
+        path: 'rotation',
+        reference: 'entity:rotation',
+        type: 'vec3',
+        args: {
+            placeholder: ['X', 'Y', 'Z'],
+            precision: 2,
+            step: 5
+        }
+    },
+    {
+        label: 'Scale',
+        path: 'scale',
+        reference: 'entity:scale',
+        type: 'vec3',
+        args: {
+            placeholder: ['X', 'Y', 'Z'],
+            precision: 3,
+            step: 1
+        }
     }
-}, {
-    label: 'Position',
-    path: 'position',
-    reference: 'entity:position',
-    type: 'vec3',
-    args: {
-        placeholder: ['X', 'Y', 'Z'],
-        precision: 3,
-        step: 0.5
-    }
-}, {
-    label: 'Rotation',
-    path: 'rotation',
-    reference: 'entity:rotation',
-    type: 'vec3',
-    args: {
-        placeholder: ['X', 'Y', 'Z'],
-        precision: 2,
-        step: 5
-    }
-}, {
-    label: 'Scale',
-    path: 'scale',
-    reference: 'entity:scale',
-    type: 'vec3',
-    args: {
-        placeholder: ['X', 'Y', 'Z'],
-        precision: 3,
-        step: 1
-    }
-}];
+];
+
+type EntityInspectorArgs = {
+    history?: History;
+    projectSettings?: Observer;
+    assets?: ObserverList;
+    entities?: ObserverList;
+    templateOverridesDiffView?: unknown;
+} & Record<string, unknown>;
 
 class EntityInspector extends Container {
-    constructor(args) {
-        if (!args) {
-            args = {};
-        }
+    private _history: History;
+
+    private _projectSettings: Observer;
+
+    private _templateInspector: TemplatesEntityInspector;
+
+    private _templateOverridesInspector: TemplateOverrideInspector;
+
+    private _attributesInspector: AttributesInspector;
+
+    private _componentInspectors: Record<string, ComponentInspector> = {};
+
+    private _entities: EntityObserver[] | null = null;
+
+    private _entityEvents: EventHandle[] = [];
+
+    private _localStorage: LocalStorage;
+
+    private _menuAddComponent: Menu;
+
+    private _menuContext: Menu;
+
+    constructor(args: EntityInspectorArgs = {} as EntityInspectorArgs) {
         args.flex = true;
 
         super(args);
@@ -249,18 +290,18 @@ class EntityInspector extends Container {
 
         btnAddComponent.on('click', this._onClickAddComponent.bind(this));
 
-        // cog button
-        const btnCog = new Button({
-            icon: 'E134'
+        // context menu button
+        const btnMenu = new Button({
+            icon: 'E235'
         });
-        btnCog.style.fontSize = '16px';
-        btnCog.style.marginLeft = '0';
-        containerComponentButtons.append(btnCog);
+        btnMenu.style.display = 'inline-flex';
+        btnMenu.style.alignItems = 'center';
+        btnMenu.style.fontSize = '16px';
+        btnMenu.style.marginLeft = '0';
+        containerComponentButtons.append(btnMenu);
 
-        this._menuCog = this._createCogMenu(btnCog);
+        this._menuContext = this._createContextMenu(btnMenu);
 
-        // add component inspectors
-        this._componentInspectors = {};
         const components = editor.call('components:list');
         components.forEach((component) => {
             if (component === 'script' && args.projectSettings.get('useLegacyScripts')) {
@@ -284,22 +325,30 @@ class EntityInspector extends Container {
             }
         });
 
-        this._entities = null;
-        this._entityEvents = [];
-
         this._localStorage = new LocalStorage();
 
         // add component menu
         this._menuAddComponent = this._createAddComponentMenu();
 
-        // focus name input on F2
+        // focus name input on N or F2, as for assets
+        const onRename = this._onHotkeyRename.bind(this);
+        editor.call('hotkey:register', 'entities:rename', {
+            key: 'n',
+            callback: onRename
+        });
         editor.call('hotkey:register', 'entities:rename:f2', {
             key: 'F2',
-            callback: this._onHotkeyF2.bind(this)
+            callback: onRename
         });
     }
 
-    _makeAddComponentMenuItem(component, title, logos, logoName = '', dataComponent = {}) {
+    _makeAddComponentMenuItem(
+        component: string,
+        title: string,
+        logos: Record<string, string>,
+        logoName = '',
+        dataComponent: Record<string, unknown> = {}
+    ) {
         const data = {
             text: title,
             icon: logoName.length > 0 ? logos[logoName] : logos[component],
@@ -310,43 +359,48 @@ class EntityInspector extends Container {
         return data;
     }
 
-    _onHotkeyF2() {
+    _onHotkeyRename() {
         if (editor.call('picker:isOpen')) {
             return;
         }
-        this._attributesInspector.getField('name').flash();
-        this._attributesInspector.getField('name').focus();
+        const nameField = this._attributesInspector.getField<TextInput>('name');
+        nameField.flash();
+        nameField.focus();
     }
 
-    _createCogMenu(target) {
+    _createContextMenu(target: Button) {
         const menu = new Menu({
-            items: [{
-                text: 'Paste Component',
-                icon: 'E348',
-                onSelect: () => {
-                    this._onClickPasteComponent();
-                },
-                onIsEnabled: () => {
-                    return this._localStorage.has('copy-component');
-                }
-            }, {
-                text: 'Delete All Components',
-                icon: 'E124',
-                onSelect: () => {
-                    this._onClickRemoveComponents();
-                },
-                onIsEnabled: () => {
-                    let deleteDisabled = true;
-                    for (const entity of this._entities) {
-                        if (Object.keys(entity.get('components')).length > 0) {
-                            deleteDisabled = false;
-                            break;
-                        }
+            items: [
+                {
+                    text: 'Paste Component',
+                    icon: 'E348',
+                    onSelect: () => {
+                        this._onClickPasteComponent();
+                    },
+                    onIsEnabled: () => {
+                        return this._localStorage.has('copy-component');
                     }
+                },
+                {
+                    text: 'Remove All Components',
+                    icon: 'E124',
+                    onSelect: () => {
+                        this._onClickRemoveComponents();
+                    },
+                    onIsEnabled: () => {
+                        let deleteDisabled = true;
+                        for (let i = 0; i < this._entities.length; i++) {
+                            const entity = this._entities[i];
+                            if (Object.keys(entity.get('components')).length > 0) {
+                                deleteDisabled = false;
+                                break;
+                            }
+                        }
 
-                    return !deleteDisabled;
+                        return !deleteDisabled;
+                    }
                 }
-            }]
+            ]
         });
 
         editor.call('layout.root').append(menu);
@@ -358,13 +412,11 @@ class EntityInspector extends Container {
         });
 
         return menu;
-
     }
 
     // add component menu
     _createAddComponentMenu() {
         let menu = null;
-        const componentsSchema = editor.call('components:schema');
         const components = editor.call('components:list');
 
         // Create empty menu with sub-menus
@@ -418,7 +470,7 @@ class EntityInspector extends Container {
         const hiddenComponents = new Set(['audiosource']);
 
         components.forEach((component) => {
-            let title = componentsSchema[component].$title;
+            let title = editor.call('components:title', component);
             if (title === 'Model' || title === 'Animation') {
                 title += ' (legacy)';
             }
@@ -426,7 +478,7 @@ class EntityInspector extends Container {
             const submenu = getSubMenu(component);
             let newComponent = null;
 
-            if (!(abstractComponents.has(component)) && !(hiddenComponents.has(component))) {
+            if (!abstractComponents.has(component) && !hiddenComponents.has(component)) {
                 // Build single component
                 newComponent = this._makeAddComponentMenuItem(component, title, COMPONENT_LOGOS);
 
@@ -448,7 +500,13 @@ class EntityInspector extends Container {
 
                 // Generate each subcomponent
                 additional.forEach((subcomponent) => {
-                    newComponent = this._makeAddComponentMenuItem(component, subcomponent.title, COMPONENT_LOGOS, subcomponent.icon, subcomponent.data);
+                    newComponent = this._makeAddComponentMenuItem(
+                        component,
+                        subcomponent.title,
+                        COMPONENT_LOGOS,
+                        subcomponent.icon,
+                        subcomponent.data
+                    );
                     // Add it to relevant submenu (will always exist as subcomponents live in submenus)
                     items[submenu].items.push(newComponent);
                 });
@@ -469,19 +527,20 @@ class EntityInspector extends Container {
             }
 
             for (let i = 0; i < components.length; i++) {
+                const component = components[i];
                 let different = false;
-                const disabled = entities[0].has(`components.${components[i]}`);
+                const hasComponent = entities[0].has(`components.${component}`);
 
                 for (let n = 1; n < entities.length; n++) {
-                    if (disabled !== entities[n].has(`components.${components[i]}`)) {
+                    if (hasComponent !== entities[n].has(`components.${component}`)) {
                         different = true;
                         break;
                     }
                 }
 
-                const submenu = getSubMenu(components[i]);
+                const submenu = getSubMenu(component);
                 if (submenu) {
-                    let title = componentsSchema[components[i]].$title;
+                    let title = editor.call('components:title', component);
                     if (title === 'Model' || title === 'Animation') {
                         title += ' (legacy)';
                     }
@@ -489,11 +548,11 @@ class EntityInspector extends Container {
                         return object.text === title;
                     });
 
-                    if (!(abstractComponents.has(components[i])) && !(hiddenComponents.has(components[i]))) {
-                        items[submenu].items[index].disabled = different ? false : disabled;
+                    if (!abstractComponents.has(component) && !hiddenComponents.has(component)) {
+                        items[submenu].items[index].enabled = different ? true : !hasComponent;
                     }
                 } else {
-                    items[components[i]].disabled = different ? false : disabled;
+                    items[component].enabled = different ? true : !hasComponent;
                 }
             }
         });
@@ -569,12 +628,12 @@ class EntityInspector extends Container {
         });
     }
 
-    _onClickAddComponent(evt) {
+    _onClickAddComponent(evt: MouseEvent) {
         if (this.readOnly) {
             return;
         }
 
-        const rect = evt.target.getBoundingClientRect();
+        const rect = (evt.target as HTMLElement).getBoundingClientRect();
 
         this._menuAddComponent.hidden = false;
         this._menuAddComponent.position(
@@ -583,7 +642,7 @@ class EntityInspector extends Container {
         );
     }
 
-    _onSetComponent(component) {
+    _onSetComponent(component: string) {
         if (!this._componentInspectors[component]) {
             return;
         }
@@ -597,7 +656,7 @@ class EntityInspector extends Container {
         this.class.remove(CLASS_NO_COMPONENTS);
     }
 
-    _onUnsetComponent(component) {
+    _onUnsetComponent(component: string) {
         if (!this._componentInspectors[component]) {
             return;
         }
@@ -643,24 +702,24 @@ class EntityInspector extends Container {
             }
         });
 
-        const positionInputs = this._attributesInspector.getField('position').inputs;
-        positionInputs[0].enabled = !disablePositionXY;
-        positionInputs[1].enabled = !disablePositionXY;
+        const positionField = this._attributesInspector.getField<VectorInput>('position');
+        const rotationField = this._attributesInspector.getField<VectorInput>('rotation');
+        const scaleField = this._attributesInspector.getField<VectorInput>('scale');
 
-        const rotationInputs = this._attributesInspector.getField('rotation').inputs;
-        const scaleInputs = this._attributesInspector.getField('scale').inputs;
-        for (let i = 0; i < 3; i++) {
-            rotationInputs[i].enabled = !disableRotation;
-            rotationInputs[i].renderChanges = !disableRotation;
-            scaleInputs[i].enabled = !disableScale;
-            scaleInputs[i].renderChanges = !disableScale;
-        }
+        positionField.inputs[0].enabled = !disablePositionXY;
+        positionField.inputs[1].enabled = !disablePositionXY;
+
+        rotationField.enabled = !disableRotation;
+        rotationField.renderChanges = !disableRotation;
+        scaleField.enabled = !disableScale;
+        scaleField.renderChanges = !disableScale;
     }
 
-    _doAllEntitiesHaveComponent(entities, component) {
+    _doAllEntitiesHaveComponent(entities: EntityObserver[], component: string) {
         let result = true;
         for (let i = 0; i < entities.length; i++) {
-            if (!entities[i].has(`components.${component}`)) {
+            const entity = entities[i];
+            if (!entity.has(`components.${component}`)) {
                 result = false;
                 break;
             }
@@ -669,7 +728,7 @@ class EntityInspector extends Container {
         return result;
     }
 
-    link(entities) {
+    link(entities: EntityObserver[]) {
         this.unlink();
 
         if (!entities || !entities.length) {
@@ -698,7 +757,9 @@ class EntityInspector extends Container {
 
             this._entityEvents.push(e.on('parent:set', this._disableUiFields.bind(this)));
             this._entityEvents.push(e.on('components.screen.screenSpace:set', this._disableUiFields.bind(this)));
-            this._entityEvents.push(e.on('components.layoutchild.excludeFromLayout:set', this._disableUiFields.bind(this)));
+            this._entityEvents.push(
+                e.on('components.layoutchild.excludeFromLayout:set', this._disableUiFields.bind(this))
+            );
         });
 
         for (const component in this._componentInspectors) {
@@ -746,7 +807,7 @@ class EntityInspector extends Container {
             this._templateInspector.unlink();
         }
 
-        this._entityEvents.forEach(evt => evt.unbind());
+        this._entityEvents.forEach((evt) => evt.unbind());
         this._entityEvents.length = 0;
 
         for (const component in this._componentInspectors) {
@@ -765,7 +826,8 @@ class EntityInspector extends Container {
         }
 
         this._menuAddComponent.destroy();
-        this._menuCog.destroy();
+        this._menuContext.destroy();
+        editor.call('hotkey:unregister', 'entities:rename');
         editor.call('hotkey:unregister', 'entities:rename:f2');
 
         super.destroy();

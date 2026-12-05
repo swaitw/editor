@@ -1,14 +1,15 @@
 editor.once('load', () => {
     class HandleScriptOrderConflict {
-        constructor(conflict) {
+        conflict: Record<string, unknown>;
+
+        constructor(conflict: Record<string, unknown>) {
             this.conflict = conflict;
         }
 
         run() {
             this.rmAdded();
 
-            return this.isReorder() ?
-                this.prepReorderConflict() : null;
+            return this.isReorder() ? this.prepReorderConflict() : null;
         }
 
         rmAdded() {
@@ -21,8 +22,7 @@ editor.once('load', () => {
         }
 
         isReorder() {
-            return this.conflict.src_value.length >= 2 &&
-                !this.sameSrcDstOrder();
+            return this.conflict.src_value.length >= 2 && !this.sameSrcDstOrder();
         }
 
         sameSrcDstOrder() {

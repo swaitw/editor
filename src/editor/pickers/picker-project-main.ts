@@ -1,33 +1,43 @@
-import { Element, Container, Label, Button, TextInput, TextAreaInput, BooleanInput } from '@playcanvas/pcui';
+import { Element, Container, Label, TextInput, TextAreaInput, BooleanInput } from '@playcanvas/pcui';
+
+import { backend, UNSUPPORTED_TIP } from '@/common/backend';
+import { TooltipHandle } from '@/common/tooltips';
+import { config } from '@/editor/config';
+
+import { button } from './project-management/components/button';
+
+const DAY_MS = 86400000;
+const COPIED_MS = 1500;
+const ACTIVITY_DAYS = 28;
+const ACTIVITY_SLOTS = 288; // five-minute slots in a day, the unit the activity levels count
+const WEEKDAYS = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 editor.once('load', () => {
     // global variables
     let initialLoad = true;
     let projectSettingsChanged = false;
-    let events = [];  // holds events that need to be destroyed
+    let events = []; // holds events that need to be destroyed
     const IS_EMPTY_STATE = !config.project.id;
-    let currentProject = IS_EMPTY_STATE ? null : config.project;
+    // the api project carries more fields (access level, owner, fork source) than the editor config's
+    let currentProject: (typeof config.project & Record<string, unknown>) | null = IS_EMPTY_STATE
+        ? null
+        : config.project;
     let projectSettings = {
         id: IS_EMPTY_STATE ? -1 : currentProject.id,
         name: IS_EMPTY_STATE ? '' : currentProject.name,
         description: IS_EMPTY_STATE ? '' : currentProject.description,
         private: IS_EMPTY_STATE ? false : currentProject.private
     };
-    let panelName = IS_EMPTY_STATE ? '' : currentProject.name.toUpperCase();
 
     // UI
 
-    // displays or hides the AJAX loader UI when exporting project
-    const toggleLoader = (toggle) => {
-        if (toggle) {
-            exportProjectButton.text = '';
-            exportProjectButton.dom.setAttribute('data-icon', '');
-            loader.dom.style.display = 'block';
-        } else {
-            loader.dom.style.display = 'none';
-            exportProjectButton.text = 'EXPORT PROJECT';
-            exportProjectButton.icon = 'E228';
+    const getExportButtonText = () => {
+        const isCurrentProject = currentProject && currentProject.id === config.project.id;
+        const hasVersionControl = isCurrentProject && !config.project.settings.useLegacyScripts;
+        if (hasVersionControl) {
+            return `Export Project (${config.self.branch.name})`;
         }
+        return 'Export Project';
     };
 
     // helper method to determine whether the current user is an admin
@@ -41,7 +51,7 @@ editor.once('load', () => {
     });
 
     // register panel with project popup
-    editor.call('picker:project:registerMenu', 'project-main', 'PROJECT SETTINGS', panel, panelName);
+    editor.call('picker:project:registerMenu', 'project-main', 'PROJECT SETTINGS', panel, 'Project settings');
 
     // hide button if the user doesn't have the right permissions
     if (!editor.call('permissions:read')) {
@@ -63,23 +73,37 @@ editor.once('load', () => {
     const lockedText = new Label({
         class: 'locked-text'
     });
-    lockedText.dom.innerHTML = `This project is locked. Unlocking this project will make it public. Another way of unlocking is to <a href="${config.url.home}/upgrade" target="_blank">UPGRADE</a>`;
     lockedContainer.append(lockedText);
 
-    const unlockButton = new Button({
-        icon: 'E340',
-        text: 'UNLOCK'
-    });
+    // personal plans unlock by dropping members without a subscription; other plans unlock by going public
+    const setLockedText = (owner) => {
+        const upgrade = `<a href="${config.url.home}/upgrade?account=${encodeURIComponent(owner?.username ?? '')}" target="_blank">UPGRADE</a>`;
+        lockedText.dom.innerHTML =
+            owner?.plan_type === 'personal'
+                ? "This project is locked. Unlocking it removes everyone who doesn't have a PlayCanvas subscription."
+                : `This project is locked. Unlocking this project will make it public. Another way of unlocking is to ${upgrade}`;
+    };
+
+    const unlockable = !!backend().projectUnlock;
+    const unlockButton = button({ kind: 'primary', icon: 'E340', text: 'Unlock' });
     lockedContainer.append(unlockButton);
-    lockedContainer.element.style.display = 'none';  // hide by default
+    if (!unlockable) {
+        TooltipHandle.attach({ target: unlockButton.dom, ...UNSUPPORTED_TIP, align: 'bottom' });
+    }
+    lockedContainer.style.display = 'none'; // hide by default
 
     unlockButton.on('click', () => {
-        editor.call('projects:unlockOne', currentProject.id, () => {
-            editor.call('picker:project:cms:refreshProjects');
-            editor.call('picker:project:close');
-        }, (err) => {
-            editor.call('picker:project:buildAlert', panel, err);
-        });
+        editor.call(
+            'projects:unlockOne',
+            currentProject.id,
+            () => {
+                editor.emit('projects:changed');
+                editor.call('picker:project:close');
+            },
+            (err) => {
+                editor.call('picker:project:buildAlert', panel, err);
+            }
+        );
     });
 
     // project settings container
@@ -99,7 +123,7 @@ editor.once('load', () => {
     const projectNameLabel = new Label({
         text: 'Name'
     });
-    projectNameGroup.append(projectNameLabel.element);
+    projectNameGroup.append(projectNameLabel.dom);
     const projectNameInput = new TextInput({
         enabled: isAdmin(),
         class: 'form-input',
@@ -107,16 +131,20 @@ editor.once('load', () => {
         renderChanges: true,
         keyChange: true
     });
-    projectNameGroup.append(projectNameInput.element);
+    projectNameGroup.append(projectNameInput.dom);
 
     projectNameInput.on('change', () => {
         const newValue = projectNameInput.value;
         if (projectNameInput.value.length > 32) {
             projectNameInput.value = newValue.slice(0, -2);
-        }  // do not allow more than 32 character names
+        } // do not allow more than 32 character names
     });
 
     projectNameInput.on('blur', () => {
+        // leaving the field without editing it isn't a change
+        if (projectNameInput.value === projectSettings.name) {
+            return;
+        }
         projectSettingsChanged = true;
         const nameBefore = projectSettings.name;
         projectSettings.name = projectNameInput.value;
@@ -135,24 +163,31 @@ editor.once('load', () => {
     const projectDescLabel = new Label({
         text: 'Description'
     });
-    projectDescGroup.append(projectDescLabel.element);
+    projectDescGroup.append(projectDescLabel.dom);
     const projectDescInput = new TextAreaInput({
         enabled: isAdmin(),
         class: 'form-input',
         value: projectSettings.description,
         renderChanges: true,
-        height: 150
+        height: 100
     });
 
     projectDescInput.on('change', () => {
+        // filling the form for a project isn't a change
+        if (initialLoad) {
+            return;
+        }
+        if (projectDescInput.value === projectSettings.description) {
+            return;
+        }
         projectSettingsChanged = true;
         const descriptionBefore = projectSettings.description;
         projectSettings.description = projectDescInput.value;
         saveProject({ description: descriptionBefore }, initialLoad);
     });
 
-    projectDescInput.element.id = 'description';
-    projectDescGroup.append(projectDescInput.element);
+    projectDescInput.dom.id = 'description';
+    projectDescGroup.append(projectDescInput.dom);
 
     // private settings container
     const privateSettings = new Element({
@@ -163,7 +198,7 @@ editor.once('load', () => {
     const privateLabel = new Label({
         text: 'Private Project'
     });
-    privateSettings.dom.appendChild(privateLabel.element);
+    privateSettings.dom.appendChild(privateLabel.dom);
 
     const privateToggle = new BooleanInput({
         enabled: isAdmin() && editor.call('users:allowPrivate', config.owner),
@@ -177,33 +212,94 @@ editor.once('load', () => {
         }
         editor.call('picker:project:changeVisibility', privateToggle.value ? 'Private' : 'Public');
     });
-    privateSettings.dom.appendChild(privateToggle.element);
+    privateSettings.dom.appendChild(privateToggle.dom);
 
-    // project url
-    const projectURLSettings = new Element({
-        class: 'horizontal-container'
+    // only shown when the project already keeps its source assets private; admins can turn it off
+    const privateAssetsSettings = new Element({
+        class: 'horizontal-container',
+        hidden: true
     });
-    settingsContainer.append(projectURLSettings.dom);
-
-    const projectUrlLabel = new Label({
-        text: 'Share Project'
+    settingsContainer.append(privateAssetsSettings.dom);
+    privateAssetsSettings.dom.appendChild(new Label({ text: 'Private Source Assets' }).dom);
+    const privateAssetsToggle = new BooleanInput({ type: 'toggle' });
+    privateAssetsSettings.dom.appendChild(privateAssetsToggle.dom);
+    privateAssetsToggle.on('change', (value) => {
+        if (initialLoad || value === !!currentProject.private_source_assets) {
+            return;
+        }
+        projectSettingsChanged = true;
+        editor.call(
+            'projects:save',
+            currentProject,
+            { private_source_assets: value },
+            () => {
+                currentProject.private_source_assets = value;
+            },
+            (err) => {
+                editor.call('picker:project:buildAlert', panel, `SAVE ERROR: ${err}`);
+                initialLoad = true;
+                privateAssetsToggle.value = !value;
+                initialLoad = false;
+            }
+        );
     });
-    projectURLSettings.dom.appendChild(projectUrlLabel.element);
 
-    const projectURLButton = new Button({
-        icon: 'E357',
-        text: 'Copy URL'
+    // links to the project this one was forked from, when the caller can see it
+    const forkedFromSettings = new Element({
+        class: ['horizontal-container', 'forked-from'],
+        hidden: true
     });
-    projectURLSettings.dom.appendChild(projectURLButton.element);
+    settingsContainer.append(forkedFromSettings.dom);
+    forkedFromSettings.dom.appendChild(new Label({ text: 'Forked From' }).dom);
+    // the project name links to it, with its owner after
+    const forkedFromValue = document.createElement('div');
+    forkedFromValue.className = 'forked-from-value';
+    forkedFromSettings.dom.appendChild(forkedFromValue);
+    const forkedFromLink = document.createElement('a');
+    forkedFromLink.target = '_blank';
+    forkedFromValue.appendChild(forkedFromLink);
+    const forkedFromOwner = document.createElement('div');
+    forkedFromOwner.className = 'forked-from-owner';
+    forkedFromValue.appendChild(forkedFromOwner);
 
-    projectURLButton.on('click', () => {
-        navigator.clipboard.writeText(`${config.url.home}/editor/project/${currentProject.id}`);
-
-        copiedURLPopup.dom.classList.add('open');
-        setTimeout(() => {
-            copiedURLPopup.dom.classList.remove('open');
-        }, 3000);
+    // the last four weeks of editing as a calendar, a column per weekday, brighter for busier days
+    const activitySettings = new Element({
+        class: ['horizontal-container', 'activity'],
+        hidden: true
     });
+    settingsContainer.append(activitySettings.dom);
+    activitySettings.dom.appendChild(new Label({ text: 'Activity' }).dom);
+    const activityCalendar = document.createElement('div');
+    activityCalendar.className = 'activity-calendar';
+    activitySettings.dom.appendChild(activityCalendar);
+
+    const renderActivity = (items: { day: number; level: number }[]) => {
+        const first = Math.floor(Date.now() / DAY_MS) - (ACTIVITY_DAYS - 1);
+        const levels = new Map(items.map((item) => [item.day, item.level]));
+
+        // blanks before the first day line it up under its weekday, monday first
+        const offset = (new Date(first * DAY_MS).getUTCDay() + 6) % 7;
+        activityCalendar.replaceChildren(
+            ...WEEKDAYS.map((name) => {
+                const label = document.createElement('span');
+                label.textContent = name;
+                return label;
+            }),
+            ...Array.from({ length: offset }, () => document.createElement('i')),
+            ...Array.from({ length: ACTIVITY_DAYS }, (_, i) => {
+                const day = first + i;
+                const level = levels.get(day) ?? 0;
+                const minutes = level * 5;
+                const cell = document.createElement('div');
+                cell.className = level ? 'active' : '';
+                cell.style.opacity = level ? String(0.25 + 0.75 * Math.min(1, level / ACTIVITY_SLOTS)) : '';
+                cell.title = `${new Date(day * DAY_MS).toLocaleDateString()}: ${
+                    !level ? 'no editing' : minutes < 60 ? `${minutes} min` : `${Math.round(minutes / 60)} h`
+                }`;
+                return cell;
+            })
+        );
+    };
 
     // action buttons container
     const actionButtonsContainer = new Container({
@@ -212,53 +308,45 @@ editor.once('load', () => {
     });
     panel.append(actionButtonsContainer);
 
+    // copy link, an icon button beside fork
+    const copyLinkButton = button({ kind: 'icon', label: 'Copy link', class: 'copy-link-button' });
+    actionButtonsContainer.append(copyLinkButton);
+    copyLinkButton.on('click', () => {
+        navigator.clipboard.writeText(`${config.url.home}/editor/project/${currentProject.id}`).then(
+            () => {
+                copyLinkButton.class.add('copied');
+                copyLinkButton.dom.title = 'Copied';
+                setTimeout(() => {
+                    copyLinkButton.class.remove('copied');
+                    copyLinkButton.dom.title = 'Copy link';
+                }, COPIED_MS);
+            },
+            () => {
+                // intentionally empty
+            }
+        );
+    });
+
+    const forkProjectButton = button({ kind: 'secondary', icon: 'E431', text: 'Fork Project' });
+    actionButtonsContainer.append(forkProjectButton);
+    forkProjectButton.on('click', () => {
+        editor.call('picker:project:fork', currentProject);
+    });
+
     const exportProjectButtonContainer = new Container({ flex: true });
     actionButtonsContainer.append(exportProjectButtonContainer);
 
     // export project button
-    const exportProjectButton = new Button({
-        class: 'full-width-button',
-        icon: 'E228',
-        text: 'EXPORT PROJECT'
-    });
+    const exportProjectButton = button({ kind: 'secondary', icon: 'E228', text: getExportButtonText() });
     exportProjectButtonContainer.append(exportProjectButton);
+    exportProjectButton.dom.dataset.action = 'project-export';
 
-    const loader = new Element({
-        class: ['loader', 'xsmall', 'white']
-    });
-    loader.dom.style.display = 'none';
-    exportProjectButtonContainer.append(loader);
+    const exportable = !!(backend().projectExport && backend().jobs);
+    if (!exportable) {
+        TooltipHandle.attach({ target: exportProjectButton.dom, ...UNSUPPORTED_TIP, align: 'bottom' });
+    }
 
-    exportProjectButton.on('click', () => {
-        toggleLoader(true);
-        exportProject();
-    });
-
-    // delete project button
-    const deleteProjectButton = new Button({
-        class: 'full-width-button',
-        icon: 'E124',
-        text: 'DELETE PROJECT',
-        enabled: false,
-        hidden: true
-    });
-    deleteProjectButton.element.id = 'delete-project-button';
-    actionButtonsContainer.append(deleteProjectButton);
-
-    deleteProjectButton.on('click', () => {
-        editor.call('picker:project:modal:deleteProjectConfirmation', currentProject);
-    });
-
-    // copied URL to clipboard popup box
-    const copiedURLPopup = new Container({
-        class: 'copied-url-popup'
-    });
-    panel.append(copiedURLPopup);
-
-    const copiedURLText = new Label({
-        text: 'URL Copied to the clipboard!'
-    });
-    copiedURLPopup.append(copiedURLText);
+    exportProjectButton.on('click', () => exportProject());
 
     // CONTROLLERS
 
@@ -278,85 +366,34 @@ editor.once('load', () => {
         }
     };
 
-    // saves any changes made to the project to the database through API call
-    const saveProject = (originalField, initialLoad) => {
+    // saves the changed field to the database through API call; originalField holds its value
+    // before the change, so only that field is sent (resending the others would save them again)
+    const saveProject = (originalField: Partial<typeof projectSettings>, initialLoad: boolean) => {
         // only allow settings to be saved if user has admin rights to project
         if (currentProject.access_level === 'admin' && !initialLoad) {
-            editor.call('projects:save', currentProject, projectSettings, null, (err) => {
+            const changes: Partial<typeof projectSettings> = {};
+            for (const key of Object.keys(originalField) as (keyof typeof projectSettings)[]) {
+                (changes as Record<string, unknown>)[key] = projectSettings[key];
+            }
+            editor.call('projects:save', currentProject, changes, null, (err) => {
                 editor.call('picker:project:buildAlert', panel, `SAVE ERROR: ${err}`);
                 resetProjectSettings(originalField);
             });
         }
     };
 
-    // handles the flow for project exporting as well as managing error and loading states
+    // the export runs on its own progress card, which offers the download when it's done
     const exportProject = () => {
-        let jobId;
-        let downloadURL;
-        let exportError;
+        const isCurrentProject = currentProject && currentProject.id === config.project.id;
+        const hasVersionControl = isCurrentProject && !config.project.settings.useLegacyScripts;
+        const branchId = hasVersionControl ? config.self.branch.id : undefined;
 
-        editor.call('projects:export', currentProject.id, (job) => {
-            jobId = job.id;
-
-            // when job is updated get the job
-            var evt = editor.on('messenger:job.update', (msg) => {
-                if (msg.job.id === jobId) {
-                    evt.unbind();
-
-                    // get job
-                    editor.api.globals.rest.jobs.jobGet({ jobId: job.id })
-                    .on('load', (status, job) => {
-                        if (job.status === 'complete') {
-                            downloadURL = job.data.url;
-                            window.open(downloadURL, '_blank');
-                        } else if (job.status === 'error') {
-                            exportError = job.messages[0] || 'There was an error while importing';
-                            editor.call('picker:project:buildAlert', panel, exportError);
-                        }
-
-                        toggleLoader(false);
-                    })
-                    .on('error', (error) => {
-                        editor.call('picker:project:buildAlert', panel, error);
-                    });
-                }
-            });
-            events.push(evt);
-
-        }, (error) => {
-            exportError = `Error: ${error}`;
-            editor.call('picker:project:buildAlert', panel, exportError);
-            toggleLoader(false);
-        });
+        editor.call('progress:card:export', { id: currentProject.id, name: currentProject.name }, branchId);
     };
 
     // LOCAL UTILS
 
-    // helper method to determine whether a current user can export a project based on access level
-    const exportDisabled = () => {
-        // only logged in users
-        if (!config.self) {
-            return true;
-        }
-
-        // always allow super users
-        if (config.self.flags.superUser) {
-            return false;
-        }
-
-        // only allow if we have write or admin access
-        if (currentProject.access_level !== 'write' && currentProject.access_level !== 'admin') {
-            return true;
-        }
-
-        // only allow if we are viewing our project list or one of our orgs' project list
-        if (!editor.call('project:management:showOwnerView')) {
-            return true;
-        }
-
-        // all good -- export it
-        return false;
-    };
+    const exportDisabled = () => !exportable || !editor.call('project:management:canExport', currentProject);
 
     // helper method to delete all outstanding events on close
     const destroyEvents = () => {
@@ -382,9 +419,6 @@ editor.once('load', () => {
     panel.on('show', () => {
         editor.call('picker:project:showThumbnailControls');
         projectSettingsChanged = false;
-        if (editor.call('viewport:inViewport')) {
-            editor.emit('viewport:hover', false);
-        }
     });
 
     // on hide
@@ -392,32 +426,16 @@ editor.once('load', () => {
         destroyEvents();
 
         if (projectSettingsChanged) {
-            editor.call('picker:project:cms:refreshProjects');
+            editor.emit('projects:changed');
         }
-
-        copiedURLPopup.dom.classList.remove('open');  // close clipboard popup
 
         editor.call('picker:project:hideAlerts');
         editor.call('picker:project:hideThumbnailControls');
         projectSettingsChanged = false;
-
-        if (editor.call('viewport:inViewport')) {
-            editor.emit('viewport:hover', true);
-        }
     });
 
-    editor.on('viewport:hover', (state) => {
-        if (state && !panel.hidden) {
-            setTimeout(() => {
-                editor.emit('viewport:hover', false);
-            }, 0);
-        }
-    });
-
-    // show the CMS view for the main project picker
-    editor.method('picker:project:main:cmsView', () => {
-        exportProjectButton.enabled = !exportDisabled();
-    });
+    // the footer, so pages can add their own actions
+    editor.method('picker:project:main:actions', () => actionButtonsContainer);
 
     // show the main project picker
     editor.method('picker:project:main', () => {
@@ -428,7 +446,11 @@ editor.once('load', () => {
     // hook to reload all main elements of the screen
     editor.method('picker:project:main:refreshUI', () => {
         currentProject = editor.call('picker:project:getCurrent');
-        unlockButton.enabled = currentProject.owner_id === config.self.id || editor.call('project:management:isOrgAdmin', currentProject.owner_id, config.self);
+        unlockButton.enabled =
+            unlockable &&
+            !!config.self &&
+            (currentProject.owner_id === config.self.id ||
+                editor.call('project:management:isOrgAdmin', currentProject.owner_id, config.self));
 
         projectSettings = {
             id: currentProject.id,
@@ -436,37 +458,82 @@ editor.once('load', () => {
             description: currentProject.description,
             private: currentProject.private
         };
-        panelName = currentProject.name.toUpperCase();
-
-        editor.call('picker:project:updateProjectSettingsMenuItem', panelName);
+        editor.call('picker:project:updateProjectSettingsMenuItem', projectSettings.name);
 
         // only show locked view if locked project
         if (currentProject.locked) {
-            lockedContainer.dom.style.display = 'flex';
-            settingsContainer.dom.style.display = 'none';
+            setLockedText(null);
+            editor.call('users:loadOne', currentProject.owner_id, (owner) => {
+                if (owner.id === editor.call('picker:project:getCurrent')?.owner_id) {
+                    setLockedText(owner);
+                }
+            });
+            lockedContainer.style.display = 'flex';
+            settingsContainer.style.display = 'none';
         } else {
             // only show settings container if not locked project
-            settingsContainer.dom.style.display = 'flex';
-            lockedContainer.dom.style.display = 'none';
+            settingsContainer.style.display = 'flex';
+            lockedContainer.style.display = 'none';
         }
-
-        // only show delete project button if not current project and admin
-        deleteProjectButton.hidden = currentProject.id === config.project.id;
-        deleteProjectButton.enabled = currentProject.id !== config.project.id && isAdmin();
 
         projectNameInput.enabled = isAdmin();
         projectDescInput.enabled = isAdmin();
         privateToggle.enabled = isAdmin();
 
+        // a private project stays private when its owner's plan allows no public projects
+        if (currentProject.private) {
+            editor.call('users:loadOne', currentProject.owner_id, (owner) => {
+                if (
+                    owner.id === editor.call('picker:project:getCurrent')?.owner_id &&
+                    owner.limits?.maxPublicProjects === 0
+                ) {
+                    privateToggle.enabled = false;
+                }
+            });
+        }
+
         initialLoad = true;
 
-        projectNameInput.value = currentProject.name;
-        projectDescInput.value = currentProject.description;
+        projectNameInput.value = projectSettings.name;
+        projectDescInput.value = projectSettings.description;
         privateToggle.value = currentProject.private;
 
         exportProjectButton.enabled = !exportDisabled();
+        exportProjectButton.text = getExportButtonText();
 
-        initialLoad = false;  // once initial load happens, reset flag
+        // forking and exporting need an account
+        forkProjectButton.hidden = !!currentProject.locked || !config.self;
+        exportProjectButtonContainer.hidden = !config.self;
+        copyLinkButton.hidden = !!currentProject.locked;
+
+        privateAssetsSettings.hidden = !currentProject.private_source_assets;
+        privateAssetsToggle.value = !!currentProject.private_source_assets;
+        privateAssetsToggle.enabled = isAdmin();
+
+        activitySettings.hidden = true;
+        if (currentProject.access_level !== 'none') {
+            const id = currentProject.id;
+            editor.call('projects:activity', id, (data) => {
+                if (id === currentProject.id) {
+                    renderActivity(data.result ?? []);
+                    activitySettings.hidden = false;
+                }
+            });
+        }
+
+        forkedFromSettings.hidden = !currentProject.fork_from_name;
+        forkedFromLink.textContent = String(currentProject.fork_from_name ?? '');
+        forkedFromOwner.textContent = currentProject.fork_from_username
+            ? `by ${currentProject.fork_from_username}`
+            : '';
+        forkedFromLink.href = `${config.url.home}/editor/project/${currentProject.fork_from}`;
+
+        initialLoad = false; // once initial load happens, reset flag
+
+        // the panel opened before the project loaded, so show the thumbnail controls now
+        if (!panel.hidden) {
+            editor.call('picker:project:showThumbnailControls');
+        }
     });
 
     // hook to get current private settings
@@ -483,5 +550,4 @@ editor.once('load', () => {
     editor.method('picker:project:resetVisibilityToggle', () => {
         privateToggle.value = projectSettings.private;
     });
-
 });

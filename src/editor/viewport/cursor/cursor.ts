@@ -26,8 +26,7 @@ editor.once('load', () => {
     let hiddenTime = 0;
     const tooltip = new Label({
         class: 'cursor-tooltip',
-        hidden: true,
-        unsafe: true
+        hidden: true
     });
     editor.call('layout.root').append(tooltip);
 
@@ -35,11 +34,11 @@ editor.once('load', () => {
     let lastY = 0;
 
     // move tooltip
-    const onMove = function (evt) {
+    const onMove = function (evt: MouseEvent) {
         lastX = evt.clientX;
         lastY = evt.clientY;
 
-        if (tooltip.hidden && (Date.now() - hiddenTime) > 100) {
+        if (tooltip.hidden && Date.now() - hiddenTime > 100) {
             return;
         }
 

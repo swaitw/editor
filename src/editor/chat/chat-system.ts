@@ -1,4 +1,4 @@
-import { LegacyTooltip } from '../../common/ui/tooltip.ts';
+import { TooltipHandle } from '@/common/tooltips';
 
 editor.once('load', () => {
     const root = editor.call('layout.root');
@@ -12,7 +12,11 @@ editor.once('load', () => {
     const regexUrl = /[a-z]+:\/\/[-\w@:%.+~#=]{2,256}\.[a-z]{2,6}\b[-\w@:%+.~#?&/=]*/g;
     const regexEmail = /[-\w:%.+~]{1,256}@[-\w@:%.+~#=]{1,256}\.[a-z]{2,16}/g;
 
-    const stringToElements = function (args) {
+    const stringToElements = function (args: {
+        string: string;
+        regex: RegExp;
+        filter: (match: string) => HTMLAnchorElement;
+    }) {
         const items = [];
 
         const bits = args.string.match(args.regex);
@@ -33,7 +37,7 @@ editor.once('load', () => {
         return items;
     };
 
-    const parseMessageFilterLink = function (string) {
+    const parseMessageFilterLink = function (string: string) {
         const link = document.createElement('a');
         link.target = '_blank';
         link.href = string;
@@ -41,14 +45,14 @@ editor.once('load', () => {
         return link;
     };
 
-    const parseMessageFilterEmail = function (string) {
+    const parseMessageFilterEmail = function (string: string) {
         const link = document.createElement('a');
         link.href = `mailto:${string}`;
         link.textContent = string;
         return link;
     };
 
-    const parseMessage = function (message) {
+    const parseMessage = function (message: string) {
         const items = stringToElements({
             string: message,
             regex: regexUrl,
@@ -87,7 +91,7 @@ editor.once('load', () => {
         return items;
     };
 
-    editor.method('chat:post', (type, string) => {
+    editor.method('chat:post', (type: 'system' | number, string: string) => {
         if (type !== 'system' && typeof type !== 'number') {
             return;
         }
@@ -95,7 +99,7 @@ editor.once('load', () => {
         const element = document.createElement('div');
         element.classList.add('selectable');
 
-        const text = element.text = document.createElement('span');
+        const text = (element.text = document.createElement('span'));
         text.classList.add('selectable');
         element.appendChild(text);
 
@@ -105,7 +109,7 @@ editor.once('load', () => {
             lastUser = null;
             lastMessage = 0;
             const date = new Date();
-            message = `${(`00${date.getHours()}`).slice(-2)}:${(`00${date.getMinutes()}`).slice(-2)} - ${string}`;
+            message = `${`00${date.getHours()}`.slice(-2)}:${`00${date.getMinutes()}`.slice(-2)} - ${string}`;
             element.classList.add('system');
         } else if (typeof type === 'number') {
             element.classList.add('message');
@@ -113,19 +117,19 @@ editor.once('load', () => {
 
             // if same user posts within 60 seconds,
             // don't add image and username
-            if (lastUser !== type || (Date.now() - lastMessage) > lastMessageDelay) {
+            if (lastUser !== type || Date.now() - lastMessage > lastMessageDelay) {
                 const img = document.createElement('img');
                 img.classList.add('selectable');
                 img.width = 14;
                 img.height = 14;
-                img.src = `/api/users/${type}/thumbnail?size=14`;
+                img.src = `${config.url.api}/users/${type}/thumbnail?size=14`;
                 element.insertBefore(img, text);
 
                 const date = new Date();
 
-                element.tooltip = LegacyTooltip.attach({
+                element.tooltip = TooltipHandle.attach({
                     target: img,
-                    text: `${(`00${date.getHours()}`).slice(-2)}:${(`00${date.getMinutes()}`).slice(-2)}`,
+                    text: `${`00${date.getHours()}`.slice(-2)}:${`00${date.getMinutes()}`.slice(-2)}`,
                     align: 'right',
                     root: root
                 });
@@ -150,11 +154,18 @@ editor.once('load', () => {
         const elements = parseMessage(message);
         const fragment = document.createDocumentFragment();
         for (let i = 0; i < elements.length; i++) {
-            fragment.appendChild(elements[i]);
+            const element = elements[i];
+            fragment.appendChild(element);
         }
         text.appendChild(fragment);
 
-        const scrollDown = !widget.folded && Math.abs((messages.innerElement.scrollHeight - messages.innerElement.clientHeight) - messages.innerElement.scrollTop) < 4;
+        const scrollDown =
+            !widget.folded &&
+            Math.abs(
+                messages.innerElement.scrollHeight -
+                    messages.innerElement.clientHeight -
+                    messages.innerElement.scrollTop
+            ) < 4;
 
         messages.append(element);
 
@@ -167,7 +178,7 @@ editor.once('load', () => {
         return element;
     });
 
-    editor.method('chat:sync:msg', (data) => {
+    editor.method('chat:sync:msg', (data: { from: number; d: string }) => {
         editor.call('chat:post', data.from, data.d);
     });
 
@@ -183,7 +194,7 @@ editor.once('load', () => {
         });
     });
 
-    editor.on('relay:room:leave', (data) => {
+    editor.on('relay:room:leave', (data: { name: string; userId: number }) => {
         if (data.name !== `project-${config.project.id}`) {
             return;
         }
@@ -194,7 +205,7 @@ editor.once('load', () => {
         }
     });
 
-    editor.on('relay:room:msg', (data) => {
+    editor.on('relay:room:msg', (data: { msg: { chat?: string; d?: string }; from: number }) => {
         if (data.msg.chat === 'msg') {
             editor.call('chat:sync:msg', {
                 from: data.from,

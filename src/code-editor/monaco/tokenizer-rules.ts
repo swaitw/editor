@@ -1,19 +1,8 @@
 /* eslint-disable */
 const CUSTOM_TAGS = {
-    number: [
-        'precision',
-        'step',
-        'size'
-    ],
-    string: [
-        'resource',
-        'placeholder',
-        'color'
-    ],
-    array: [
-        'range',
-        'curve'
-    ]
+    number: ['precision', 'step', 'size'],
+    string: ['resource', 'placeholder', 'color'],
+    array: ['range', 'curve']
 };
 
 const NUMBER_STATE = [
@@ -27,13 +16,19 @@ const NUMBER_STATE = [
 
 export const jsRules = {
     jsdoc: [
-        ...(CUSTOM_TAGS.number.map(tag => ([`([@]${tag})`, 'keyword', '@jsdocNumber']))),
-        ...(CUSTOM_TAGS.string.map(tag => ([`([@]${tag})(\\s*.+)`, ['keyword', 'identifier']]))),
-        ...(CUSTOM_TAGS.array.map(tag => ([`([@]${tag})(\\s*\\[)`, ['keyword', { token: 'identifier', next: '@jsdocSquareBrackets' }]]))),
+        [/\*\//, 'comment.doc', '@pop'],
+        ...CUSTOM_TAGS.number.map((tag) => [`([@]${tag})`, 'keyword', '@jsdocNumber']),
+        ...CUSTOM_TAGS.string.map((tag) => [`([@]${tag})(\\s*(?:(?!\\*\\/).)+)`, ['keyword', 'identifier']]),
+        ...CUSTOM_TAGS.array.map((tag) => [
+            `([@]${tag})(\\s*\\[)`,
+            ['keyword', { token: 'identifier', next: '@jsdocSquareBrackets' }]
+        ]),
+        // a type follows a tag (`@param {T}`) and inline tags open with one (`{@link}`); any other brace is
+        // comment text such as example code
+        [/(@\w+)(\s*)(\{)/, ['keyword', 'comment.doc', { token: 'comment.doc', next: '@jsdocCurlyBrackets' }]],
         [/@\w+/, 'keyword'],
         [/(\})([^-]+)(?=-)/, ['comment.doc', 'identifier']],
-        [/\{/, 'comment.doc', '@jsdocCurlyBrackets'],
-        [/\*\//, 'comment.doc', '@pop'],
+        [/\{(?=@)/, 'comment.doc', '@jsdocCurlyBrackets'],
         [/./, 'comment.doc']
     ],
     jsdocCurlyBrackets: [
@@ -51,9 +46,6 @@ export const jsRules = {
         [/`/, 'string', '@string_backtick'],
         [/./, 'identifier']
     ],
-    jsdocNumber: [
-        ...NUMBER_STATE.map(([regex, token]) => [regex, token, '@pop']),
-        [/./, 'identifier']
-    ]
+    jsdocNumber: [...NUMBER_STATE.map(([regex, token]) => [regex, token, '@pop']), [/./, 'identifier']]
 };
 /* eslint-enable */

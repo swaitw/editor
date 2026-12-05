@@ -1,50 +1,67 @@
+import type { Observer } from '@playcanvas/observer';
 import { Container, Panel } from '@playcanvas/pcui';
 
-import { AttributesInspector } from '../attributes-inspector.ts';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+const META_ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Format',
+        alias: 'format',
+        path: 'meta.format',
+        type: 'label'
+    },
+    {
+        label: 'Splats',
+        alias: 'splats',
+        path: 'meta.count',
+        type: 'label'
+    },
+    {
+        label: 'SH Bands',
+        alias: 'bands',
+        path: 'meta.bands',
+        type: 'label'
+    },
+    {
+        label: 'Bound Min',
+        alias: 'bounds.min',
+        path: 'meta.bounds.min',
+        type: 'vec3'
+    },
+    {
+        label: 'Bound Max',
+        alias: 'bounds.max',
+        path: 'meta.bounds.max',
+        type: 'vec3'
+    }
+];
 
-/**
- * @type {Attribute[]}
- */
-const META_ATTRIBUTES = [{
-    label: 'Format',
-    alias: 'format',
-    path: 'meta.format',
-    type: 'label'
-}, {
-    label: 'Splats',
-    alias: 'splats',
-    path: 'meta.elements.vertex.count',
-    type: 'label'
-}, {
-    label: 'Properties',
-    alias: 'properties',
-    path: 'meta.properties',
-    type: 'label'
-}];
-
-const DOM = parent => [
+const DOM = (parent) => [
     {
         root: {
             metaPanel: new Panel({
                 headerText: 'META'
             })
         },
-        children: [{
-            metaAttributesInspector: new AttributesInspector({
-                assets: parent._args.assets,
-                history: parent._args.history,
-                attributes: META_ATTRIBUTES
-            })
-        }]
+        children: [
+            {
+                metaAttributesInspector: new AttributesInspector({
+                    assets: parent._args.assets,
+                    history: parent._args.history,
+                    attributes: META_ATTRIBUTES
+                })
+            }
+        ]
     }
 ];
 
 class GSplatAssetInspector extends Container {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _metaAttributesInspector: AttributesInspector;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.headerText = 'GAUSSIAN SPLAT';
 
@@ -53,21 +70,13 @@ class GSplatAssetInspector extends Container {
         this.buildDom(DOM(this));
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._metaAttributesInspector.link(assets);
 
-        const props = {};
-        assets.forEach((asset) => {
-            const properties = asset.get('meta.elements.vertex.properties');
-            if (properties) {
-                Object.assign(props, properties);
-            }
+        ['meta.bounds.min', 'meta.bounds.max'].forEach((path) => {
+            this._metaAttributesInspector.getField(path).enabled = false;
         });
-
-        const text = Object.keys(props).join(', ');
-        const field = this._metaAttributesInspector.getField('meta.properties');
-        field.values = assets.map(asset => text);
     }
 
     unlink() {

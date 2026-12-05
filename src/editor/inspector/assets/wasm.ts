@@ -1,29 +1,28 @@
+import type { Observer } from '@playcanvas/observer';
 import { Panel } from '@playcanvas/pcui';
 
-import { AttributesInspector } from '../attributes-inspector.ts';
+import type { Attribute } from '../attribute.type.d';
+import { AttributesInspector } from '../attributes-inspector';
 
-/**
- * @import { Attribute } from '../attribute.type.d.ts'
- */
+const ATTRIBUTES: Attribute[] = [
+    {
+        label: 'Name',
+        path: 'data.moduleName',
+        type: 'string'
+    },
+    {
+        label: 'Glue script',
+        path: 'data.glueScriptId',
+        type: 'asset'
+    },
+    {
+        label: 'Fallback script',
+        path: 'data.fallbackScriptId',
+        type: 'asset'
+    }
+];
 
-/**
- * @type {Attribute[]}
- */
-const ATTRIBUTES = [{
-    label: 'Name',
-    path: 'data.moduleName',
-    type: 'string'
-}, {
-    label: 'Glue script',
-    path: 'data.glueScriptId',
-    type: 'asset'
-}, {
-    label: 'Fallback script',
-    path: 'data.fallbackScriptId',
-    type: 'asset'
-}];
-
-const DOM = parent => [
+const DOM = (parent) => [
     {
         attributesInspector: new AttributesInspector({
             assets: parent._args.assets,
@@ -34,7 +33,11 @@ const DOM = parent => [
 ];
 
 class WasmAssetInspector extends Panel {
-    constructor(args) {
+    _args: Record<string, unknown>;
+
+    _attributesInspector: AttributesInspector;
+
+    constructor(args: Record<string, unknown>) {
         args = Object.assign({}, args);
         args.headerText = 'WASM MODULE';
 
@@ -43,7 +46,7 @@ class WasmAssetInspector extends Panel {
         this.buildDom(DOM(this));
     }
 
-    link(assets) {
+    link(assets: Observer[]) {
         this.unlink();
         this._attributesInspector.link(assets);
     }

@@ -1,14 +1,11 @@
-import { BaseSettingsPanel } from './base.ts';
-import { TONEMAPPING } from '../../../core/constants.ts';
+import { TONEMAPPING } from '@/core/constants';
 
-/**
- * @import { Attribute, Divider } from '../attribute.type.d.ts'
- */
+import type { Attribute, Divider } from '../attribute.type.d';
 
-/**
- * @type {(Attribute | Divider)[]}
- */
-const ATTRIBUTES = [
+import { BaseSettingsPanel } from './base';
+import type { BaseSettingsPanelArgs } from './base';
+
+const ATTRIBUTES: (Attribute | Divider)[] = [
     {
         observer: 'settings',
         label: 'Grid Divisions',
@@ -68,6 +65,62 @@ const ATTRIBUTES = [
         type: 'divider'
     },
     {
+        observer: 'userSettings',
+        label: 'Gizmo Size',
+        type: 'slider',
+        reference: 'settings:gizmoSize',
+        path: 'editor.gizmoSize',
+        args: {
+            min: 0.1,
+            max: 5,
+            step: 0.1
+        }
+    },
+    {
+        observer: 'userSettings',
+        label: 'Gizmo Preset',
+        path: 'editor.gizmoPreset',
+        reference: 'settings:gizmoPreset',
+        type: 'select',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'default',
+                    t: 'Default'
+                },
+                {
+                    v: 'classic',
+                    t: 'Classic'
+                }
+            ]
+        }
+    },
+    {
+        observer: 'userSettings',
+        label: 'Show View Cube',
+        path: 'editor.showViewCube',
+        alias: 'showViewCube',
+        reference: 'settings:showViewCube',
+        type: 'boolean'
+    },
+    {
+        observer: 'userSettings',
+        label: 'View Cube Size',
+        type: 'slider',
+        reference: 'settings:viewCubeSize',
+        path: 'editor.viewCubeSize',
+        args: {
+            min: 0.5,
+            max: 2,
+            step: 0.1
+        }
+    },
+    {
+        alias: 'divider:1',
+        type: 'divider'
+    },
+    {
         observer: 'settings',
         label: 'Camera Depth Grabpass',
         path: 'editor.cameraGrabDepth',
@@ -121,12 +174,7 @@ const ATTRIBUTES = [
         type: 'select',
         args: {
             type: 'number',
-            options: TONEMAPPING.map((v, i) => {
-                return {
-                    v: i,
-                    t: v
-                };
-            })
+            options: TONEMAPPING
         }
     },
     {
@@ -150,7 +198,7 @@ const ATTRIBUTES = [
         }
     },
     {
-        alias: 'divider:1',
+        alias: 'divider:2',
         type: 'divider'
     },
     {
@@ -199,11 +247,43 @@ const ATTRIBUTES = [
         reference: 'settings:lightmapperAutoBake',
         label: 'Lightmapper Auto Bake',
         type: 'boolean'
+    },
+    {
+        alias: 'divider:3',
+        type: 'divider'
+    },
+    {
+        observer: 'settings',
+        path: 'editor.codeEditor',
+        reference: 'settings:codeEditor',
+        label: 'Code Editor',
+        type: 'select',
+        args: {
+            type: 'string',
+            options: [
+                {
+                    v: 'web',
+                    t: 'Web'
+                },
+                {
+                    v: 'vscode',
+                    t: 'VS Code'
+                },
+                {
+                    v: 'cursor',
+                    t: 'Cursor'
+                },
+                {
+                    v: 'antigravity-ide',
+                    t: 'Antigravity IDE'
+                }
+            ]
+        }
     }
 ];
 
 class EditorSettingsPanel extends BaseSettingsPanel {
-    constructor(args) {
+    constructor(args: BaseSettingsPanelArgs) {
         args = Object.assign({}, args);
         args.headerText = 'EDITOR';
         args.attributes = ATTRIBUTES;
@@ -211,6 +291,13 @@ class EditorSettingsPanel extends BaseSettingsPanel {
         args._tooltipReference = 'settings:editor';
 
         super(args);
+
+        const fieldShowViewCube = this._field('showViewCube');
+        const fieldViewCubeSize = this._field('viewCubeSize');
+        fieldViewCubeSize.parent.hidden = !fieldShowViewCube.value;
+        fieldShowViewCube.on('change', (value: boolean) => {
+            fieldViewCubeSize.parent.hidden = !value;
+        });
 
         const evtPermission = editor.on('notify:permission', this._checkChatNotificationState.bind(this));
         const evtChatNotifyState = editor.on('chat:notify', this._checkChatNotificationState.bind(this));
@@ -231,7 +318,7 @@ class EditorSettingsPanel extends BaseSettingsPanel {
         });
     }
 
-    _field(name) {
+    _field(name: string) {
         return this._attributesInspector.getField(`editor.${name}`);
     }
 

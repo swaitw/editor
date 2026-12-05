@@ -1,23 +1,23 @@
 editor.once('load', () => {
-    const users = { };
+    const users = {};
     const palette = [
         [5, 0.63, 0.46],
         [6, 0.78, 0.57],
-        [24, 1.00, 0.41],
-        [28, 0.80, 0.52],
-        [37, 0.90, 0.51],
-        [48, 0.89, 0.50],
+        [24, 1.0, 0.41],
+        [28, 0.8, 0.52],
+        [37, 0.9, 0.51],
+        [48, 0.89, 0.5],
         [145, 0.76, 0.49],
         [146, 0.63, 0.42],
         [168, 0.76, 0.42],
         [169, 0.76, 0.36],
-        [204, 0.70, 0.53],
+        [204, 0.7, 0.53],
         [205, 0.64, 0.44],
         [282, 0.39, 0.53],
         [283, 0.44, 0.47]
     ];
 
-    const hue2rgb = function hue2rgb(p, q, t) {
+    const hue2rgb = function hue2rgb(p: number, q: number, t: number) {
         if (t < 0) {
             t += 1;
         }
@@ -36,7 +36,7 @@ editor.once('load', () => {
         return p;
     };
 
-    const hslToRgb = function (h, s, l) {
+    const hslToRgb = function (h: number, s: number, l: number) {
         let r, g, b;
 
         if (s === 0) {
@@ -54,7 +54,7 @@ editor.once('load', () => {
 
     editor.method('color:hsl2rgb', hslToRgb);
 
-    const rgbToHex = function (r, g, b) {
+    const rgbToHex = function (r: number, g: number, b: number) {
         return `#${((1 << 24) + (r << 16) + (g << 8) + b).toString(16).slice(1)}`;
     };
 
@@ -79,7 +79,6 @@ editor.once('load', () => {
                     hex: rgbToHex(Math.round(rgb[0] * 255), Math.round(rgb[1] * 255), Math.round(rgb[2] * 255))
                 }
             };
-
         }
 
         return users[id].color[type];
